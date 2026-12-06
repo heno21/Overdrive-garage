@@ -132,7 +132,7 @@ footer li{margin-bottom:4px}
   <h2>How battle works</h2>
   <ul>
     <li>One person taps <b>Create room</b> and reads out the code. The other taps <b>Join</b>, types it, and the host taps <b>Let in</b>.</li>
-    <li>Both phones must be on the <b>same WiFi</b>. The phones talk straight to each other over your WiFi, encrypted. A free public service (PeerJS) only introduces them, and joins from outside your WiFi are blocked. Game data never goes through any server.</li>
+    <li>Both phones must be on the <b>same WiFi</b>. Joins from other networks are blocked. The phones link directly when your router allows it; otherwise game data passes through a free PeerJS relay, encrypted end-to-end so the relay can’t read it.</li>
     <li>Laser hits the nearest car ahead of you in your lane or the next one over. EMP hits cars close to you on the track. Zero health = knocked out for 4 seconds.</li>
     <li>Crates appear on the start/finish line in one lane. Cross the line in that lane to grab it.</li>
     <li>Aiming gets accurate after each car completes its first lap (that is how the page learns your track).</li>
@@ -391,25 +391,34 @@ function render(){
 }
 
 // ================= networking (PeerJS, LAN only) =================
-const RTC={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}]},debug:0}; // STUN only, no TURN relay: data always goes phone-to-phone
+const STUN=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}];
+const RTC={debug:0}; // PeerJS defaults: STUN for direct links, plus an encrypted TURN relay as fallback
 const isPrivate=a=>/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd]|fe80)/i.test(a||'');
-// Is the link between the two phones on the same network? true / false / null (couldn't tell)
-async function sameNet(pc){
+// This phone's internet-facing address(es), to check two phones share a WiFi
+function myPublicIPs(){
+  return new Promise(res=>{
+    let pc;const ips=new Set();
+    try{pc=new RTCPeerConnection({iceServers:STUN})}catch(e){return res([])}
+    pc.createDataChannel('x');
+    pc.onicecandidate=e=>{const c=e.candidate&&e.candidate.candidate;if(c&&/ typ srflx/.test(c)){const ip=c.split(' ')[4];if(ip)ips.add(ip)}};
+    pc.createOffer().then(o=>pc.setLocalDescription(o)).catch(()=>{});
+    setTimeout(()=>{try{pc.close()}catch(e){}res([...ips])},3000);
+  });
+}
+const v6net=ip=>ip.includes(':')?ip.toLowerCase().split(':').slice(0,4).join(':'):ip;
+function ipMatch(a,b){if(!a.length||!b.length)return null;const A=new Set(a.map(v6net));return b.some(x=>A.has(v6net(x)))}
+// 'direct' | 'relay' | null
+async function linkType(pc){
   try{
     const st=await pc.getStats(),by={};st.forEach(r=>by[r.id]=r);let pair=null;
     st.forEach(r=>{if(r.type==='transport'&&r.selectedCandidatePairId)pair=by[r.selectedCandidatePairId]});
     if(!pair)st.forEach(r=>{if(r.type==='candidate-pair'&&r.state==='succeeded'&&(r.selected||r.nominated))pair=r});
-    if(!pair)return null;
-    const Lc=by[pair.localCandidateId],Rc=by[pair.remoteCandidateId];if(!Lc||!Rc)return null;
-    if(Lc.candidateType==='relay'||Rc.candidateType==='relay')return false;
-    const ra=Rc.address||Rc.ip;
-    if(Rc.candidateType==='host'&&Lc.candidateType==='host')return true;
-    if(isPrivate(ra))return true;
-    const mine=[];st.forEach(r=>{if(r.type==='local-candidate'&&r.candidateType==='srflx')mine.push(r.address||r.ip)});
-    if(!ra||!mine.length)return null;
-    return mine.includes(ra);
+    if(!pair)return null;const Lc=by[pair.localCandidateId],Rc=by[pair.remoteCandidateId];if(!Lc||!Rc)return null;
+    if(Lc.candidateType==='relay'||Rc.candidateType==='relay')return 'relay';
+    return isPrivate(Rc.address||Rc.ip)||Rc.candidateType==='host'?'direct':null;
   }catch(e){return null}
 }
+let hostIPs=[];
 const net={role:'solo',me:'me',peer:null,conn:null,code:'',pending:[],status:'',
   cross(l){if(net.role==='host'){const p=game.players.find(x=>x.id===net.me);p&&hostCross(p,l)}else if(net.role==='guest')net.tx({t:'cross',lane:l})},
   fire(w){if(net.role==='host'){const p=game.players.find(x=>x.id===net.me);p&&hostFire(p,w)}else if(net.role==='guest')net.tx({t:'fire',w})},
@@ -431,7 +440,7 @@ function needPeer(){if(typeof Peer==='undefined'){toast('Battle needs internet t
 
 function createRoom(){
   if(!needPeer())return;
-  const code=genCode();net.code=code;net.status='Opening room…';render();
+  const code=genCode();net.code=code;net.status='Opening room…';render();myPublicIPs().then(x=>hostIPs=x);
   const peer=new Peer('odg1-'+code.toLowerCase(),RTC);net.peer=peer;
   peer.on('open',()=>{
     net.role='host';net.me='h';net.status='';
@@ -441,12 +450,14 @@ function createRoom(){
   peer.on('connection',conn=>{
     conn.on('open',async()=>{
       if(game.players.length>=game.max||game.ph!=='lobby'){conn.send({t:'deny',why:'Room is full or a race is on'});setTimeout(()=>conn.close(),400);return}
-      await new Promise(r=>setTimeout(r,400));
-      const same=conn.peerConnection?await sameNet(conn.peerConnection):null;
+      for(let i=0;i<20&&!conn._ips;i++)await new Promise(r=>setTimeout(r,250));
+      const link=conn.peerConnection?await linkType(conn.peerConnection):null;
+      const same=link==='direct'?true:ipMatch(hostIPs,conn._ips||[]);
       if(same===false){conn.send({t:'deny',why:'You are not on the same WiFi as the host'});setTimeout(()=>conn.close(),400);toast('Blocked a join from outside your WiFi');return}
-      net.pending.push({conn,name:cleanName(conn.metadata&&conn.metadata.name),same});render();
+      net.pending.push({conn,name:cleanName(conn.metadata&&conn.metadata.name),same,link});render();
     });
     conn.on('data',m=>{
+      if(m&&m.t==='net'&&!conn._ips){conn._ips=Array.isArray(m.ips)?m.ips.slice(0,6).map(String):[];return}
       const p=game.players.find(x=>x.conn===conn);if(!p||!m||typeof m!=='object')return;
       if(++p.msgs>20)return; // flood guard (per 200 ms)
       if(m.t==='pos')hostPos(p,m);
@@ -474,12 +485,12 @@ function joinRoom(raw){
   const code=String(raw).toUpperCase().split('').filter(ch=>ALPHA.includes(ch)).join('');
   if(code.length!==8){toast('Room codes are 8 letters/numbers');return}
   net.code=code;net.status='Step 1 of 3: finding the room…';render();
-  const peer=new Peer(RTC);net.peer=peer;let joined=false;
-  const to=setTimeout(()=>{if(!joined)leave(net.status.startsWith('Step 3')?'The host didn’t let you in yet. Try again.':'Found the room but the phones couldn’t link up (step 2). Check both phones are on the same WiFi, not cellular, and that Bluefy is allowed under iPhone Settings → Privacy → Local Network.')},25000);
+  const peer=new Peer(RTC);net.peer=peer;let joined=false;const ipsP=myPublicIPs();
+  const to=setTimeout(()=>{if(!joined)leave(net.status.startsWith('Step 3')?'The host didn’t let you in yet. Try again.':'Found the room but the phones couldn’t link up (step 2). Reload the page on both phones and try again. If it keeps happening, turn off any VPN or Private Relay.')},25000);
   peer.on('open',()=>{
-    net.status='Step 2 of 3: linking the phones over WiFi…';render();
+    net.status='Step 2 of 3: linking the phones (can take 10–15 s)…';render();
     const conn=peer.connect('odg1-'+code.toLowerCase(),{reliable:true,metadata:{name:myName()}});net.conn=conn;
-    conn.on('open',()=>{net.status='Step 3 of 3: linked! Waiting for the host to tap Let in…';render()});
+    conn.on('open',async()=>{net.status='Step 3 of 3: linked! Waiting for the host to tap Let in…';render();net.tx({t:'net',ips:await ipsP});net.link=await linkType(conn.peerConnection)});
     conn.on('data',m=>{
       if(!m||typeof m!=='object')return;
       if(m.t==='welcome'){joined=true;clearTimeout(to);net.role='guest';net.me=String(m.id);car.col=COLS[m.col]?m.col:'cyan';lights('color');net.status='';
@@ -506,13 +517,13 @@ function renderRoom(){
     return;
   }
   b.dataset.v='';
-  const lock='<div class="small lock">Direct phone-to-phone over your WiFi, encrypted.</div>';
+  const lock='<div class="small lock">Encrypted phone-to-phone. Only phones on your WiFi can join.</div>';
   if(net.role==='host'){
     pill('#rst','Hosting','ok');
     const sig=JSON.stringify([game.ph,game.max,game.goal,net.pending.length,game.players.length]);
     if(b.dataset.sig===sig)return;b.dataset.sig=sig;
     b.innerHTML=`<div class="small">Room code — read it out to your bro:</div><div class="code">${esc(fmt(net.code))}</div>
-      ${net.pending.map((x,i)=>`<div class="pend"><b>${esc(x.name)} wants to join<br><span class="small">${x.same?'Same WiFi: confirmed':'Same WiFi: couldn’t check'}</span></b><button class="hot" data-ok="${i}">Let in</button><button data-no="${i}">No</button></div>`).join('')}
+      ${net.pending.map((x,i)=>`<div class="pend"><b>${esc(x.name)} wants to join<br><span class="small">${x.same?'Same WiFi: confirmed':'Same WiFi: couldn’t check'} · ${x.link==='direct'?'direct link':x.link==='relay'?'encrypted relay':'linked'}</span></b><button class="hot" data-ok="${i}">Let in</button><button data-no="${i}">No</button></div>`).join('')}
       <div class="row"><label class="small">Players<select id="mx">${[2,3,4].map(n=>`<option ${n===game.max?'selected':''}>${n}</option>`).join('')}</select></label>
       <label class="small">Laps to win<select id="gl">${[3,5,10].map(n=>`<option ${n===game.goal?'selected':''}>${n}</option>`).join('')}</select></label></div>
       <div class="row">${game.ph==='race'||game.ph==='cd'?'<button id="end">End race</button>':'<button class="hot" id="go">'+(game.ph==='done'?'Race again':'Start race')+'</button>'}<button id="lv">Close room</button></div>${lock}`;
