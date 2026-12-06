@@ -6,196 +6,507 @@
 <title>Overdrive Garage</title>
 <style>
 /* VOICE: pit-lane, punchy, plain-spoken
-   IDEA: a race-car dashboard per car
-   PICTURE: the big throttle + lane strip is the working thing
+   IDEA: a combat-racing dashboard, one per phone
+   PICTURE: health/energy bars + big weapon pads are the working thing
    COLOUR: asphalt black, lane-paint white, signal orange accent
-   LAYOUT: one column of car cards, controls thumb-sized */
-:root{--bg:#121417;--card:#1c1f24;--line:#2c3139;--ink:#f1f2f4;--dim:#9aa1ab;--hot:#ff6a1a;--ok:#36d27a;--bad:#ff4d5e}
+   LAYOUT: one column, thumb-sized controls, room card above the HUD */
+:root{--bg:#121417;--card:#1c1f24;--line:#2c3139;--ink:#f1f2f4;--dim:#9aa1ab;--hot:#ff6a1a;--ok:#36d27a;--bad:#ff4d5e;--en:#3ab8ff}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-button{font:inherit;color:inherit;background:var(--line);border:0;border-radius:12px;min-height:48px;padding:0 16px;cursor:pointer;touch-action:manipulation}
-button:focus-visible,input:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
-button:active{transform:scale(.97)}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--line);border:0;border-radius:12px;min-height:48px;padding:0 14px;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+button:not(:disabled):active{transform:scale(.97)}
+input[type=text],select{background:#0e1013;border:1px solid var(--line);border-radius:12px;min-height:48px;padding:0 12px;font-size:16px;width:100%}
 .hot{background:var(--hot);color:#111;font-weight:700}
+.wrap{max-width:760px;margin:auto;padding:0 max(4vw,14px)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;display:grid;gap:12px;margin-bottom:14px}
+.card h2{margin:0;font-size:18px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+.pill{font-size:13px;color:var(--dim);background:#0e1013;border-radius:99px;padding:4px 10px;white-space:nowrap}
+.pill.ok{color:var(--ok)}.pill.bad{color:var(--bad)}
+.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.small{font-size:13px;color:var(--dim)}
+[hidden]{display:none!important}
+.top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.top h2{flex:1}
 </style>
 </head>
 <body>
 <style>
-header{padding:24px max(5vw,16px) 8px;max-width:760px;margin:auto}
-h1{font-size:clamp(30px,8vw,44px);line-height:1.05;margin:0 0 6px;letter-spacing:-.02em}
+header{padding:22px 0 10px}
+h1{font-size:clamp(30px,8vw,44px);line-height:1.05;margin:0 0 4px;letter-spacing:-.02em}
 h1 span{color:var(--hot)}
-.sub{color:var(--dim);margin:0 0 16px}
+.sub{color:var(--dim);margin:0 0 12px}
 #warn{display:none;background:#3a1d22;border:1px solid var(--bad);border-radius:12px;padding:12px 14px;margin-bottom:12px}
-#warn b{color:#ffb3bb}
-.bar{display:flex;gap:10px;flex-wrap:wrap}
-.bar button{flex:1 1 200px}
 </style>
+<div class="wrap">
 <header>
   <h1>Overdrive <span>Garage</span></h1>
-  <p class="sub">Free Bluetooth controller for Anki Drive / Overdrive cars. No account, no servers.</p>
+  <p class="sub">Free controller and battle mode for Anki Drive / Overdrive cars.</p>
   <div id="warn"></div>
-  <div class="bar">
-    <button class="hot" id="add">+ Connect a car</button>
-    <button id="stopAll">Stop all cars</button>
-  </div>
 </header>
 
+<section class="card" id="carCard">
+  <div class="top"><h2>Your car</h2><span class="pill" id="bat">Battery –</span><span class="pill" id="cst">Not connected</span></div>
+  <div class="row">
+    <input type="text" id="name" maxlength="16" placeholder="Your name" aria-label="Your name">
+    <button class="hot" id="connect">Connect my car</button>
+  </div>
+  <div class="small">Take your car off its charger and put it on the track first. Connect one car per phone.</div>
+</section>
+
 <style>
-main{max-width:760px;margin:auto;padding:8px max(5vw,16px) 24px;display:grid;gap:16px}
-.car{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;display:grid;gap:14px}
-.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.name{font-weight:700;font-size:20px;flex:1}
-.pill{font-size:13px;color:var(--dim);background:#0e1013;border-radius:99px;padding:4px 10px;white-space:nowrap}
-.pill.ok{color:var(--ok)}.pill.bad{color:var(--bad)}
+.code{font:800 clamp(30px,9vw,44px)/1 ui-monospace,Menlo,monospace;letter-spacing:.08em;color:var(--hot);text-align:center;padding:8px 0}
+.pend{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#0e1013;border-radius:12px;padding:10px}
+.pend b{flex:1}
+.lock{color:var(--ok)}
+</style>
+<section class="card" id="roomCard">
+  <div class="top"><h2>Battle room</h2><span class="pill" id="rst">Not in a room</span></div>
+  <div id="roomBody"></div>
+</section>
+
+<style>
+.bars{display:grid;gap:8px}
+.bar{position:relative;height:26px;background:#0e1013;border-radius:8px;overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--ok);transition:width .25s}
+.bar.en i{background:var(--en)}
+.bar span{position:absolute;inset:0;display:flex;align-items:center;padding:0 10px;font-size:13px;font-weight:700;text-shadow:0 1px 2px #000}
+.stats{display:flex;gap:8px;flex-wrap:wrap}
+.weap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.weap button{min-height:72px;display:grid;place-items:center;line-height:1.15;font-weight:700;background:#2a2f37}
+.weap button small{font-weight:400;color:var(--dim);font-size:12px}
+.weap button[data-w=laser]{background:#3a2412}.weap button[data-w=emp]{background:#2b1f3d}
 .speedo{display:flex;align-items:baseline;gap:8px}
-.speedo b{font-size:clamp(40px,12vw,64px);line-height:1;font-variant-numeric:tabular-nums}
+.speedo b{font-size:clamp(36px,11vw,56px);line-height:1;font-variant-numeric:tabular-nums}
 .speedo span{color:var(--dim)}
 input[type=range]{width:100%;height:44px;accent-color:var(--hot)}
-.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.lanes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;background:#0a0b0d;border-radius:12px;padding:6px;border-left:4px solid #ddd;border-right:4px solid #ddd}
-.lane{height:28px;border-radius:6px;background:repeating-linear-gradient(90deg,#222 0 10px,#2a2a2a 10px 20px)}
-.lane.on{background:var(--hot)}
-.colors{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.sw{width:44px;height:44px;min-height:44px;border-radius:50%;padding:0;border:3px solid #0006}
-.small{font-size:13px;color:var(--dim)}
-.empty{color:var(--dim);text-align:center;border:2px dashed var(--line);border-radius:18px;padding:28px 16px}
+.lanes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;background:#0a0b0d;border-radius:12px;padding:6px;border-inline:4px solid #ddd}
+.lane{height:26px;border-radius:6px;background:repeating-linear-gradient(90deg,#222 0 10px,#2a2a2a 10px 20px)}
+.lane.on{background:var(--hot)}.lane.crate{box-shadow:inset 0 0 0 3px #ffd23a}
+#crate{display:none;background:#3a3112;border-radius:12px;padding:8px 12px;color:#ffe08a;font-size:14px}
 </style>
-<main id="cars">
-  <div class="empty" id="empty">No cars yet. Take a car off its charger, set it on the track, then tap <b>Connect a car</b>.</div>
-</main>
+<section class="card" id="drive">
+  <div class="top"><h2>Drive</h2><span class="pill" id="lap">Free drive</span><span class="pill" id="fxs"></span></div>
+  <div class="bars">
+    <div class="bar"><i id="hpb" style="width:100%"></i><span id="hpt">Health 100</span></div>
+    <div class="bar en"><i id="enb" style="width:100%"></i><span id="ent">Energy 100</span></div>
+  </div>
+  <div class="weap" id="weap">
+    <button data-w="laser">Laser<small>20 energy · hits car ahead</small></button>
+    <button data-w="emp">EMP<small>50 energy · stalls nearby cars</small></button>
+    <button data-w="boost">Boost<small>30 energy · 2 s speed</small></button>
+    <button data-w="shield">Shield<small>35 energy · blocks a hit</small></button>
+  </div>
+  <div id="crate"></div>
+  <div class="speedo"><b id="spd">0</b><span>mm/s throttle</span><span class="small" id="live"></span></div>
+  <input type="range" id="thr" min="0" max="1200" step="25" value="0" aria-label="Throttle">
+  <div class="row three"><button id="cruise">Cruise</button><button id="fast">Fast</button><button class="hot" id="stop">Stop</button></div>
+  <div class="lanes" id="lanes"><div class="lane"></div><div class="lane"></div><div class="lane"></div><div class="lane"></div></div>
+  <div class="row three"><button id="left">◀ Lane</button><button id="uturn">U-turn</button><button id="right">Lane ▶</button></div>
+</section>
 
 <style>
-footer{max-width:760px;margin:auto;padding:0 max(5vw,16px) 40px;color:var(--dim);font-size:14px}
-footer h2{color:var(--ink);font-size:17px;margin:20px 0 6px}
+#board table{width:100%;border-collapse:collapse;font-size:15px}
+#board td,#board th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+#board td:first-child,#board th:first-child{text-align:left;white-space:normal}
+#board th{font-size:13px;color:var(--dim);font-weight:500}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+</style>
+<section class="card" id="board" hidden>
+  <h2>Scoreboard</h2>
+  <table><thead><tr><th>Driver</th><th>Lap</th><th>Health</th><th>KOs</th></tr></thead><tbody id="rows"></tbody></table>
+</section>
+
+<style>
+footer{color:var(--dim);font-size:14px;padding:4px 0 48px}
+footer h2{color:var(--ink);font-size:17px;margin:18px 0 6px}
 footer li{margin-bottom:4px}
+#cd{position:fixed;inset:0;display:none;place-items:center;background:#000a;font:900 30vmin/1 system-ui,sans-serif;color:var(--hot);z-index:5}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#000;border:1px solid var(--line);color:var(--ink);padding:10px 16px;border-radius:12px;max-width:90vw;opacity:0;transition:opacity .2s;pointer-events:none;z-index:6;text-align:center}
+#toast.show{opacity:1}
 </style>
 <footer>
-  <h2>Tips</h2>
+  <h2>How battle works</h2>
   <ul>
-    <li>Works in Chrome or Edge on Android, Windows, Mac and ChromeOS. On iPhone/iPad, open it in the free <b>Bluefy</b> browser (Safari has no Bluetooth for web pages).</li>
-    <li>Only one app can hold a car at a time. Close the official Overdrive app first.</li>
-    <li>Each person can open this on their own phone and connect their own car to race.</li>
-    <li>Desktop keys: ↑/↓ speed, ←/→ lane, Space stop, U u-turn (controls the most recent car).</li>
+    <li>One person taps <b>Create room</b> and reads out the code. The other taps <b>Join</b>, types it, and the host taps <b>Let in</b>.</li>
+    <li>Both phones must be on the <b>same WiFi</b>. The phones talk straight to each other over your WiFi, encrypted. A free public service (PeerJS) only introduces them; game data never goes through it.</li>
+    <li>Laser hits the nearest car ahead of you in your lane or the next one over. EMP hits cars close to you on the track. Zero health = knocked out for 4 seconds.</li>
+    <li>Crates appear on the start/finish line in one lane. Cross the line in that lane to grab it.</li>
+    <li>Aiming gets accurate after each car completes its first lap (that is how the page learns your track).</li>
+  </ul>
+  <h2>Setup</h2>
+  <ul>
+    <li>iPhone/iPad: open this page in the free <b>Bluefy</b> browser. Android: Chrome.</li>
+    <li>Fully close the official Overdrive app so it lets go of the cars.</li>
   </ul>
 </footer>
+</div>
+<div id="cd"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 {
-const SVC='be15beef-6186-407e-8381-0bd89c4d8df4',
-      RD ='be15bee0-6186-407e-8381-0bd89c4d8df4',
-      WR ='be15bee1-6186-407e-8381-0bd89c4d8df4';
+// ================= constants =================
+const SVC='be15beef-6186-407e-8381-0bd89c4d8df4',RD='be15bee0-6186-407e-8381-0bd89c4d8df4',WR='be15bee1-6186-407e-8381-0bd89c4d8df4';
 const LANES=[-68,-23,23,68];
-const COLORS=[['#ff2a2a',14,0,0],['#ff8a00',14,5,0],['#ffe600',14,12,0],['#22e04a',0,14,0],['#18c8ff',0,10,14],['#2a5bff',0,0,14],['#c02aff',10,0,14],['#ffffff',14,14,14]];
+const FINISH=new Set([33,34]);
+const COLS={orange:['#ff7a1a',14,6,0],cyan:['#18d0ff',0,10,14],lime:['#7dff3a',6,14,0],pink:['#ff3ad2',14,0,10]};
+const W={laser:{e:20,cd:1200},emp:{e:50,cd:4000},boost:{e:30,cd:3000},shield:{e:35,cd:6000}};
+const CRATES={repair:'Repair kit (+35 health)',energy:'Full energy',double:'Double damage (next shot)',turbo:'Free turbo'};
+const ALPHA='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const $=s=>document.querySelector(s);
-const cars=[];let active=null;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const num=(x,lo,hi)=>{x=Number(x);return Number.isFinite(x)?Math.min(hi,Math.max(lo,x)):lo};
+const cleanName=s=>String(s||'').replace(/[^\p{L}\p{N} _\-]/gu,'').trim().slice(0,16)||'Driver';
+let store={};try{store=JSON.parse(localStorage.getItem('odg')||'{}')||{}}catch(e){}
+const save=()=>{try{localStorage.setItem('odg',JSON.stringify(store))}catch(e){}};
 
-// ---- message builders (Anki Drive SDK protocol, little-endian) ----
-function pkt(n,fill){const dv=new DataView(new ArrayBuffer(n));fill(dv);return dv.buffer}
+// ================= UI helpers =================
+let toastT;
+function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('show'),2600)}
+function warn(t){const w=$('#warn');w.textContent=t;w.style.display='block'}
+function pill(id,t,c=''){const p=$(id);p.textContent=t;p.className='pill '+c}
+$('#name').value=store.name||'';
+$('#name').addEventListener('change',e=>{store.name=cleanName(e.target.value);e.target.value=store.name;save()});
+const myName=()=>cleanName($('#name').value);
+
+// ================= car protocol =================
+function pkt(n,f){const d=new DataView(new ArrayBuffer(n));f(d);return d.buffer}
 const M={
   sdk:()=>new Uint8Array([3,0x90,1,1]).buffer,
-  speed:(v,a=12000)=>pkt(7,d=>{d.setUint8(0,6);d.setUint8(1,0x24);d.setInt16(2,v,true);d.setInt16(4,a,true);d.setUint8(6,0)}),
-  center:(o)=>pkt(6,d=>{d.setUint8(0,5);d.setUint8(1,0x2c);d.setFloat32(2,o,true)}),
-  lane:(o)=>pkt(12,d=>{d.setUint8(0,11);d.setUint8(1,0x25);d.setUint16(2,600,true);d.setUint16(4,6000,true);d.setFloat32(6,o,true);d.setUint8(10,0);d.setUint8(11,0)}),
+  speed:v=>pkt(7,d=>{d.setUint8(0,6);d.setUint8(1,0x24);d.setInt16(2,v,true);d.setInt16(4,12000,true);d.setUint8(6,0)}),
+  center:o=>pkt(6,d=>{d.setUint8(0,5);d.setUint8(1,0x2c);d.setFloat32(2,o,true)}),
+  lane:o=>pkt(12,d=>{d.setUint8(0,11);d.setUint8(1,0x25);d.setUint16(2,600,true);d.setUint16(4,6000,true);d.setFloat32(6,o,true);d.setUint8(10,0);d.setUint8(11,0)}),
   uturn:()=>new Uint8Array([3,0x32,3,0]).buffer,
   battery:()=>new Uint8Array([1,0x1a]).buffer,
-  lights:(on)=>new Uint8Array([2,0x1d,on?0x11:0x01]).buffer,
-  color:(r,g,b)=>new Uint8Array([17,0x33,3, 0,0,r,r,0, 3,0,g,g,0, 2,0,b,b,0]).buffer,
+  head:on=>new Uint8Array([2,0x1d,on?0x11:0x01]).buffer,
+  pattern:chs=>{const a=[17,0x33,chs.length];for(let i=0;i<3;i++)a.push(...(chs[i]||[0,0,0,0,0]));return new Uint8Array(a).buffer},
   bye:()=>new Uint8Array([1,0x0d]).buffer
 };
+// light channels: RED=0 TAIL=1 BLUE=2 GREEN=3 ; effects: STEADY=0 FADE=1 THROB=2 FLASH=3
+const L={
+  color:c=>{const k=COLS[c]||COLS.orange;return M.pattern([[0,0,k[1],k[1],0],[3,0,k[2],k[2],0],[2,0,k[3],k[3],0]])},
+  hit:()=>M.pattern([[0,3,0,14,60],[3,0,0,0,0],[2,0,0,0,0]]),
+  ko:()=>M.pattern([[0,2,0,14,12],[3,0,0,0,0],[2,0,0,0,0]]),
+  shield:()=>M.pattern([[0,0,0,0,0],[3,0,0,0,0],[2,2,3,14,15]])
+};
 
-// ---- support check ----
-function warn(html){const w=$('#warn');w.innerHTML=html;w.style.display='block'}
-const ios=/iPhone|iPad|iPod/.test(navigator.userAgent);
+const car={dev:null,wr:null,q:Promise.resolve(),ok:false,lane:1,laneAt:0,off:null,piece:-1,trans:0,lastCross:null,lapLen:0,laps:0,goTrans:0,started:false,on:false,sent:-1,sentAt:0,col:store.col||'orange'};
+function send(buf){
+  if(!car.wr||!car.ok)return;
+  car.q=car.q.then(async()=>{try{
+    if(car.wr.properties&&car.wr.properties.writeWithoutResponse&&car.wr.writeValueWithoutResponse)await car.wr.writeValueWithoutResponse(buf);
+    else await car.wr.writeValue(buf);
+  }catch(e){try{await car.wr.writeValue(buf)}catch(e2){}}});
+}
+let lightT;
+function lights(kind,ms){clearTimeout(lightT);send(kind==='color'?L.color(car.col):L[kind]());if(ms)lightT=setTimeout(()=>send(L.color(car.col)),ms)}
+
 if(!navigator.bluetooth){
-  warn(ios?'<b>This browser can’t use Bluetooth.</b> On iPhone/iPad, install the free <b>Bluefy</b> browser from the App Store and open this page in it.'
-          :'<b>This browser can’t use Bluetooth.</b> Open this page in Chrome or Edge. It must be opened as a local file on a computer, or from an https:// address.');
-  $('#add').disabled=true;
+  warn(/iPhone|iPad|iPod/.test(navigator.userAgent)?'This browser can’t use Bluetooth. On iPhone/iPad, open this page in the free Bluefy browser.':'This browser can’t use Bluetooth. Open this page in Chrome or Edge.');
+  $('#connect').disabled=true;
 }
 
-// ---- one car ----
-class Car{
-  constructor(dev){this.dev=dev;this.q=Promise.resolve();this.speed=0;this.lane=1;this.lightsOn=true;this.build()}
-  send(buf){this.q=this.q.then(()=>(this.wr.writeValueWithoutResponse?this.wr.writeValueWithoutResponse(buf):this.wr.writeValue(buf))).catch(e=>this.status('Send failed','bad'));return this.q}
-  async connect(){
-    this.status('Connecting…');
-    const srv=await this.dev.gatt.connect();
-    const s=await srv.getPrimaryService(SVC);
-    this.wr=await s.getCharacteristic(WR);
-    const rd=await s.getCharacteristic(RD);
-    rd.addEventListener('characteristicvaluechanged',e=>this.onMsg(e.target.value));
-    await rd.startNotifications();
-    this.dev.addEventListener('gattserverdisconnected',()=>{this.status('Disconnected','bad');clearInterval(this.t)});
-    await this.send(M.sdk());
-    await this.send(M.center(0));
-    await this.send(M.lights(true));
-    await this.send(M.battery());
-    this.t=setInterval(()=>this.send(M.battery()),10000);
-    this.status('Ready','ok');
+async function gattConnect(){
+  pill('#cst','Connecting…');
+  const srv=await car.dev.gatt.connect();
+  const s=await srv.getPrimaryService(SVC);
+  car.wr=await s.getCharacteristic(WR);
+  const rd=await s.getCharacteristic(RD);
+  rd.addEventListener('characteristicvaluechanged',e=>onCarMsg(e.target.value));
+  await rd.startNotifications();
+  car.ok=true;car.sent=-1;
+  send(M.sdk());send(M.center(0));send(M.head(true));send(L.color(car.col));send(M.battery());
+  pill('#cst','Connected','ok');
+}
+$('#connect').addEventListener('click',async()=>{
+  if(car.dev&&car.dev.gatt.connected){send(M.speed(0));send(M.bye());await car.q;car.dev.gatt.disconnect();return}
+  try{
+    if(!car.dev||!car.dev.gatt){car.dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]});
+      car.dev.addEventListener('gattserverdisconnected',()=>{car.ok=false;pill('#cst','Disconnected','bad');$('#connect').textContent='Reconnect my car'})}
+    await gattConnect();$('#connect').textContent='Disconnect';
+  }catch(e){if(e.name!=='NotFoundError'){pill('#cst','Couldn’t connect','bad');toast('Couldn’t connect. Is the car awake and on the track?')}}
+});
+setInterval(()=>send(M.battery()),10000);
+
+function onCarMsg(dv){
+  if(dv.byteLength<2)return;const id=dv.getUint8(1);
+  if(id===0x1b&&dv.byteLength>=4){pill('#bat','Battery '+Math.max(0,Math.min(100,Math.round((dv.getUint16(2,true)-3300)/9)))+'%')}
+  else if(id===0x27&&dv.byteLength>=10){
+    const piece=dv.getUint8(3),off=dv.getFloat32(4,true),sp=dv.getUint16(8,true);
+    car.off=off;car.on=true;$('#live').textContent=sp+' mm/s now';
+    if(Date.now()-car.laneAt>1500){let b=0;LANES.forEach((l,i)=>{if(Math.abs(l-off)<Math.abs(LANES[b]-off))b=i});car.lane=b;drawLanes()}
+    if(FINISH.has(piece)&&car.piece!==-1&&!FINISH.has(car.piece))onCross();
+    car.piece=piece;
   }
-  onMsg(dv){
-    if(dv.byteLength<2)return;const id=dv.getUint8(1);
-    if(id===0x1b&&dv.byteLength>=4){const mv=dv.getUint16(2,true);const pct=Math.max(0,Math.min(100,Math.round((mv-3300)/9)));this.el.querySelector('.bat').textContent='Battery '+pct+'%'}
-    else if(id===0x27&&dv.byteLength>=9){
-      const off=dv.getFloat32(4,true),sp=dv.getUint16(8,true);
-      this.el.querySelector('.live').textContent=sp+' mm/s on piece '+dv.getUint8(3);
-      let best=0;LANES.forEach((l,i)=>{if(Math.abs(l-off)<Math.abs(LANES[best]-off))best=i});this.setLaneUI(best);
-      this.status('On track','ok');
-    }
-    else if(id===0x2b){this.status('Lost the track','bad')}
+  else if(id===0x29){car.trans++}
+  else if(id===0x2b){car.on=false;toast('Your car lost the track')}
+}
+function onCross(){
+  if(car.lastCross!==null){const d=car.trans-car.lastCross;if(d>=4)car.lapLen=d}
+  car.lastCross=car.trans;
+  if(view.ph==='race'){
+    if(!car.started){car.started=true;const since=car.trans-car.goTrans;if(since>=(car.lapLen?car.lapLen*.5:4))car.laps++}
+    else car.laps++;
+    net.cross(car.lane);
   }
-  status(t,c=''){const p=this.el.querySelector('.st');p.textContent=t;p.className='pill st '+c}
-  setSpeed(v){
-    v=Math.max(0,Math.min(1200,Math.round(v)));this.speed=v;
-    this.el.querySelector('.speedo b').textContent=v;this.el.querySelector('input').value=v;
-    clearTimeout(this.sd);this.sd=setTimeout(()=>this.send(M.speed(v)),60);
+}
+function frac(){if(car.lastCross===null||!car.lapLen)return -1;return Math.min((car.trans-car.lastCross)/car.lapLen,.999)}
+const posMsg=()=>({t:'pos',f:frac(),lane:car.lane,laps:car.laps,on:car.on});
+
+// ================= driving =================
+let thr=0;const fx={slow:0,stall:0,boost:0,dis:0};
+function applySpeed(){
+  const now=Date.now();let v;
+  if(view.ph==='cd'||view.ph==='done'||fx.dis>now||fx.stall>now)v=0;
+  else{v=thr;if(fx.slow>now)v*=.4;if(fx.boost>now)v=Math.min(1500,v+400)}
+  v=Math.round(v);
+  if(v!==car.sent||now-car.sentAt>2500){car.sent=v;car.sentAt=now;send(M.speed(v))}
+}
+function setThr(v){thr=num(v,0,1200);$('#spd').textContent=Math.round(thr);$('#thr').value=thr;applySpeed()}
+$('#thr').addEventListener('input',e=>setThr(e.target.value));
+$('#cruise').onclick=()=>setThr(450);$('#fast').onclick=()=>setThr(900);$('#stop').onclick=()=>setThr(0);
+function drawLanes(){document.querySelectorAll('.lane').forEach((l,i)=>{l.classList.toggle('on',i===car.lane);l.classList.toggle('crate',!!view.crate&&view.crate.lane===i)})}
+function moveLane(d){const o=car.lane,i=Math.max(0,Math.min(3,o+d));if(i===o)return;car.lane=i;car.laneAt=Date.now();drawLanes();send(M.center(car.off??LANES[o]));send(M.lane(LANES[i]))}
+$('#left').onclick=()=>moveLane(-1);$('#right').onclick=()=>moveLane(1);$('#uturn').onclick=()=>send(M.uturn());
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;
+  const k={ArrowUp:()=>setThr(thr+100),ArrowDown:()=>setThr(thr-100),ArrowLeft:()=>moveLane(-1),ArrowRight:()=>moveLane(1),' ':()=>setThr(0),'1':()=>fire('laser'),'2':()=>fire('emp'),'3':()=>fire('boost'),'4':()=>fire('shield')}[e.key];
+  if(k){e.preventDefault();k()}});
+
+// effects arriving for MY car (from host, or from myself when hosting)
+function onFx(m){
+  const now=Date.now(),ms=num(m.ms,0,10000),who=cleanName(m.who);
+  switch(m.k){
+    case 'slow':fx.slow=now+ms;lights('hit',1200);toast('Hit by '+who+'’s laser!');break;
+    case 'stall':fx.stall=now+ms;lights('hit',1200);toast(who+'’s EMP stalled you!');break;
+    case 'ko':fx.dis=now+ms;lights('ko');toast('Knocked out by '+who+'!');break;
+    case 'revive':fx.dis=0;lights('color');toast('Back in the race');break;
+    case 'boost':fx.boost=now+ms;toast('Boost!');break;
+    case 'shield':lights('shield',ms);toast('Shield up');break;
+    case 'blocked':lights('color');toast('Your shield blocked '+who+'!');break;
+    case 'blockedBy':toast(who+'’s shield blocked you');break;
+    case 'hitOk':toast('Hit '+who+'!');break;
+    case 'kod':toast('You knocked out '+who+'!');break;
+    case 'miss':toast('Missed. Nobody in range.');break;
+    case 'crate':toast('Grabbed: '+(CRATES[m.who]||'crate'));break;
   }
-  setLaneUI(i){this.lane=i;this.el.querySelectorAll('.lane').forEach((l,k)=>l.classList.toggle('on',k===i))}
-  moveLane(d){const old=this.lane,i=Math.max(0,Math.min(3,old+d));if(i===old)return;this.setLaneUI(i);this.send(M.center(LANES[old]));this.send(M.lane(LANES[i]))}
-  build(){
-    const el=document.createElement('section');el.className='car';this.el=el;
-    el.innerHTML=`<div class="top"><span class="name"></span><span class="pill bat">Battery –</span><span class="pill st">…</span></div>
-      <div class="speedo"><b>0</b><span>mm/s</span></div>
-      <input type="range" min="0" max="1200" step="25" value="0" aria-label="Speed">
-      <div class="row"><button data-a="slow">Cruise</button><button data-a="fast">Fast</button><button class="hot" data-a="stop">Stop</button></div>
-      <div class="lanes" aria-label="Lane">${'<div class="lane"></div>'.repeat(4)}</div>
-      <div class="row"><button data-a="left">◀ Lane</button><button data-a="uturn">U-turn</button><button data-a="right">Lane ▶</button></div>
-      <div class="colors"><span class="small">Engine light</span>${COLORS.map((c,i)=>`<button class="sw" data-c="${i}" style="background:${c[0]}" aria-label="Color ${i+1}"></button>`).join('')}</div>
-      <div class="row"><button data-a="lights">Headlights</button><button data-a="re">Reconnect</button><button data-a="drop">Disconnect</button></div>
-      <div class="small live">Waiting for track data…</div>`;
-    el.querySelector('.name').textContent=this.dev.name||'Car';
-    this.setLaneUI(1);
-    el.querySelector('input').addEventListener('input',e=>{active=this;this.setSpeed(+e.target.value)});
-    el.addEventListener('click',e=>{
-      const b=e.target.closest('button');if(!b)return;active=this;
-      if(b.dataset.c){const c=COLORS[b.dataset.c];this.send(M.color(c[1],c[2],c[3]));return}
-      ({slow:()=>this.setSpeed(450),fast:()=>this.setSpeed(900),stop:()=>this.setSpeed(0),
-        left:()=>this.moveLane(-1),right:()=>this.moveLane(1),uturn:()=>this.send(M.uturn()),
-        lights:()=>{this.lightsOn=!this.lightsOn;this.send(M.lights(this.lightsOn))},
-        re:()=>this.connect().catch(err=>this.status('Couldn’t reconnect','bad')),
-        drop:()=>{this.send(M.speed(0));this.send(M.bye()).then(()=>this.dev.gatt.disconnect())}
-      })[b.dataset.a]?.();
+  applySpeed();
+}
+const cool={};
+function fire(w){
+  if(!W[w]||view.ph!=='race')return;const now=Date.now();
+  if(now-(cool[w]||0)<W[w].cd)return;cool[w]=now;
+  net.fire(w);render();
+}
+$('#weap').addEventListener('click',e=>{const b=e.target.closest('button');if(b)fire(b.dataset.w)});
+
+// ================= game state (host is the referee) =================
+let view={ph:'free',goal:5,cd:0,crate:null,win:null,ps:[]};
+const game={ph:'lobby',goal:5,max:2,players:[],crate:null,win:null,cdEnd:0,nextCrate:0};
+const mkP=(id,name,col,conn)=>({id,name,col,conn,hp:100,en:100,laps:0,f:-1,lane:1,on:false,ko:0,hits:0,sh:0,dd:false,dis:0,cool:{},lastFire:0,msgs:0});
+function fxTo(p,k,ms=0,who=''){const m={t:'fx',k,ms,who};if(p.id===net.me)onFx(m);else try{p.conn&&p.conn.send(m)}catch(e){}}
+function gap(a,b){if(a.f<0||b.f<0)return null;return((b.f-a.f)%1+1)%1}
+function hit(src,t,dmg,kind,ms){
+  const now=Date.now();
+  if(t.sh>now){t.sh=0;fxTo(t,'blocked',0,src.name);fxTo(src,'blockedBy',0,t.name);return}
+  t.hp=Math.max(0,t.hp-dmg);src.hits++;
+  if(t.hp===0){t.dis=now+4000;src.ko++;fxTo(t,'ko',4000,src.name);fxTo(src,'kod',0,t.name)}
+  else{fxTo(t,kind,ms,src.name);fxTo(src,'hitOk',0,t.name)}
+}
+function hostFire(p,w){
+  const now=Date.now(),wd=W[w];
+  if(!wd||game.ph!=='race'||p.dis>now||now-(p.cool[w]||0)<wd.cd||p.en<wd.e)return;
+  p.en-=wd.e;p.cool[w]=now;
+  const others=game.players.filter(o=>o!==p&&o.dis<=now);
+  const mult=p.dd?2:1;
+  if(w==='laser'){
+    let best=null,bg=9;
+    for(const o of others){if(Math.abs(o.lane-p.lane)>1)continue;const g=gap(p,o);const s=g===null?0.6:(g>0&&g<=.5?g:null);if(s!==null&&s<bg){bg=s;best=o}}
+    if(!best){fxTo(p,'miss');return}
+    p.dd=false;hit(p,best,(best.lane===p.lane?20:10)*mult,'slow',1500);
+  }else if(w==='emp'){
+    const near=others.filter(o=>{const g=gap(p,o);return g===null||g<=.2||g>=.8});
+    if(!near.length){fxTo(p,'miss');return}
+    p.dd=false;near.forEach(o=>hit(p,o,12*mult,'stall',1200));
+  }else if(w==='boost')fxTo(p,'boost',2000);
+  else if(w==='shield'){p.sh=now+8000;fxTo(p,'shield',8000)}
+}
+function hostPos(p,m){p.f=m.f>=0?num(m.f,0,.999):-1;p.lane=num(m.lane,0,3)|0;p.laps=num(m.laps,0,99)|0;p.on=!!m.on}
+function hostCross(p,lane){
+  const c=game.crate;if(game.ph!=='race'||!c||c.lane!==(num(lane,0,3)|0))return;
+  if(c.kind==='repair')p.hp=Math.min(100,p.hp+35);else if(c.kind==='energy')p.en=100;else if(c.kind==='double')p.dd=true;else fxTo(p,'boost',3000);
+  fxTo(p,'crate',0,c.kind);game.crate=null;game.nextCrate=Date.now()+15000+Math.random()*10000;
+}
+function startRace(){
+  const now=Date.now();
+  Object.assign(game,{ph:'cd',cdEnd:now+3500,crate:null,win:null,nextCrate:now+12000});
+  game.players.forEach(p=>Object.assign(p,{hp:100,en:100,laps:0,ko:0,hits:0,sh:0,dd:false,dis:0,cool:{}}));
+  broadcast();
+}
+function snapshot(){const now=Date.now();return{t:'s',ph:game.ph,goal:game.goal,cd:Math.max(0,game.cdEnd-now),crate:game.crate,win:game.win,
+  ps:game.players.map(p=>({id:p.id,name:p.name,col:p.col,hp:Math.round(p.hp),en:Math.round(p.en),laps:p.laps,ko:p.ko,sh:p.sh>now,dd:p.dd,dis:p.dis>now,on:p.on,f:p.f}))}}
+function broadcast(){const s=snapshot();game.players.forEach(p=>{if(p.conn)try{p.conn.send(s)}catch(e){}});onState(s)}
+let lastTick=Date.now();
+function hostTick(){
+  const now=Date.now(),dt=(now-lastTick)/1000;lastTick=now;
+  const me=game.players.find(p=>p.id===net.me);if(me)hostPos(me,posMsg());
+  game.players.forEach(p=>{p.msgs=0;if(p.dis<=now)p.en=Math.min(100,p.en+6*dt);if(p.dis&&p.dis<=now&&p.hp===0){p.hp=60;p.dis=0;fxTo(p,'revive')}});
+  if(game.ph==='cd'&&now>=game.cdEnd)game.ph='race';
+  if(game.ph==='race'){
+    if(!game.crate&&now>=game.nextCrate){const ks=Object.keys(CRATES);game.crate={lane:Math.floor(Math.random()*4),kind:ks[Math.floor(Math.random()*ks.length)]}}
+    const w=game.players.find(p=>p.laps>=game.goal);if(w){game.ph='done';game.win=w.name;game.crate=null}
+  }
+  broadcast();
+}
+
+// ================= state → screen =================
+function onState(s){
+  const prev=view.ph;view=s;
+  if(s.ph==='cd'&&prev!=='cd'){car.laps=0;car.started=false;fx.slow=fx.stall=fx.boost=fx.dis=0;lights('color')}
+  if(s.ph==='race'&&prev!=='race'){car.goTrans=car.trans;car.started=false;toast('GO!')}
+  if(s.ph==='done'&&prev!=='done')toast(cleanName(s.win)+' wins!');
+  applySpeed();render();
+}
+function render(){
+  const me=view.ps.find(p=>p.id===net.me);const now=Date.now();
+  const hp=me?me.hp:100,en=me?me.en:100;
+  $('#hpb').style.width=hp+'%';$('#hpb').style.background=hp>50?'var(--ok)':hp>25?'#ffc23a':'var(--bad)';
+  $('#hpt').textContent=me&&me.dis?'Knocked out!':'Health '+hp;
+  $('#enb').style.width=en+'%';$('#ent').textContent='Energy '+en;
+  const racing=view.ph==='race';
+  document.querySelectorAll('#weap button').forEach(b=>{const w=W[b.dataset.w];b.disabled=!racing||!me||me.dis||en<w.e||now-(cool[b.dataset.w]||0)<w.cd});
+  $('#lap').textContent=view.ph==='free'?'Free drive':view.ph==='lobby'?'Waiting to start':view.ph==='cd'?'Get ready':view.ph==='done'?(cleanName(view.win)+' won'):'Lap '+Math.min(car.laps+1,view.goal)+' / '+view.goal;
+  const tags=[];if(me&&me.sh)tags.push('Shield');if(me&&me.dd)tags.push('Double dmg');if(fx.boost>now)tags.push('Boost');
+  $('#fxs').textContent=tags.join(' · ');$('#fxs').style.display=tags.length?'':'none';
+  const c=$('#crate');if(view.crate&&racing){c.style.display='block';c.textContent='Crate on the finish line, lane '+(view.crate.lane+1)+' — '+(CRATES[view.crate.kind]||'')}else c.style.display='none';
+  const cd=$('#cd');if(view.ph==='cd'){cd.style.display='grid';cd.textContent=Math.max(1,Math.ceil(view.cd/1000))}else cd.style.display='none';
+  $('#board').hidden=!view.ps.length;
+  $('#rows').innerHTML=[...view.ps].sort((a,b)=>(num(b.laps,0,99)+num(b.f,0,1))-(num(a.laps,0,99)+num(a.f,0,1))).map(p=>
+    `<tr><td><span class="dot" style="background:${(COLS[p.col]||COLS.orange)[0]}"></span>${esc(cleanName(p.name))}${p.id===net.me?' (you)':''}${p.dis?' · KO':''}</td><td>${num(p.laps,0,99)}/${num(view.goal,1,99)}</td><td>${num(p.hp,0,100)}</td><td>${num(p.ko,0,999)}</td></tr>`).join('');
+  drawLanes();renderRoom();
+}
+
+// ================= networking (PeerJS, LAN only) =================
+const RTC={config:{iceServers:[]},debug:0}; // no STUN/TURN: phones can only reach each other on the same network
+const net={role:'solo',me:'me',peer:null,conn:null,code:'',pending:[],status:'',
+  cross(l){if(net.role==='host'){const p=game.players.find(x=>x.id===net.me);p&&hostCross(p,l)}else if(net.role==='guest')net.tx({t:'cross',lane:l})},
+  fire(w){if(net.role==='host'){const p=game.players.find(x=>x.id===net.me);p&&hostFire(p,w)}else if(net.role==='guest')net.tx({t:'fire',w})},
+  tx(m){try{net.conn&&net.conn.open&&net.conn.send(m)}catch(e){}}
+};
+function genCode(){const a=new Uint32Array(8);crypto.getRandomValues(a);return[...a].map(x=>ALPHA[x%ALPHA.length]).join('')}
+const fmt=c=>c.slice(0,4)+'-'+c.slice(4);
+let hostTimer,guestTimer;
+function leave(msg){
+  clearInterval(hostTimer);clearInterval(guestTimer);
+  try{net.peer&&net.peer.destroy()}catch(e){}
+  Object.assign(net,{role:'solo',me:'me',peer:null,conn:null,code:'',pending:[],status:''});
+  game.players=[];game.ph='lobby';view={ph:'free',goal:5,cd:0,crate:null,win:null,ps:[]};
+  if(msg)toast(msg);applySpeed();render();
+}
+function needPeer(){if(typeof Peer==='undefined'){toast('Battle needs internet to load. Check your WiFi and reload.');return false}return true}
+
+function createRoom(){
+  if(!needPeer())return;
+  const code=genCode();net.code=code;net.status='Opening room…';render();
+  const peer=new Peer('odg1-'+code.toLowerCase(),RTC);net.peer=peer;
+  peer.on('open',()=>{
+    net.role='host';net.me='h';net.status='';
+    game.players=[mkP('h',myName(),car.col)];game.ph='lobby';
+    lastTick=Date.now();hostTimer=setInterval(hostTick,200);broadcast();
+  });
+  peer.on('connection',conn=>{
+    conn.on('open',()=>{
+      if(game.players.length>=game.max||game.ph!=='lobby'){conn.send({t:'deny',why:'Room is full or a race is on'});setTimeout(()=>conn.close(),400);return}
+      net.pending.push({conn,name:cleanName(conn.metadata&&conn.metadata.name)});render();
     });
-    $('#empty').style.display='none';$('#cars').append(el);
-  }
+    conn.on('data',m=>{
+      const p=game.players.find(x=>x.conn===conn);if(!p||!m||typeof m!=='object')return;
+      if(++p.msgs>20)return; // flood guard (per 200 ms)
+      if(m.t==='pos')hostPos(p,m);
+      else if(m.t==='cross')hostCross(p,m.lane);
+      else if(m.t==='fire'){const now=Date.now();if(now-p.lastFire>=300){p.lastFire=now;hostFire(p,String(m.w))}}
+    });
+    conn.on('close',()=>{
+      net.pending=net.pending.filter(x=>x.conn!==conn);
+      const p=game.players.find(x=>x.conn===conn);
+      if(p){game.players=game.players.filter(x=>x!==p);toast(cleanName(p.name)+' left')}
+      render();
+    });
+  });
+  peer.on('error',e=>{if(e.type==='unavailable-id'){peer.destroy();createRoom()}else if(net.role!=='host')leave('Couldn’t open a room: '+e.type)});
+}
+function admit(i,yes){
+  const x=net.pending[i];if(!x)return;net.pending.splice(i,1);
+  if(!yes||game.players.length>=game.max){try{x.conn.send({t:'deny',why:'The host said no'})}catch(e){}setTimeout(()=>x.conn.close(),400);render();return}
+  const used=new Set(game.players.map(p=>p.col));const col=Object.keys(COLS).find(c=>!used.has(c))||'cyan';
+  const id='g'+Math.random().toString(36).slice(2,8);
+  game.players.push(mkP(id,x.name,col,x.conn));x.conn.send({t:'welcome',id,col});broadcast();
+}
+function joinRoom(raw){
+  if(!needPeer())return;
+  const code=String(raw).toUpperCase().split('').filter(ch=>ALPHA.includes(ch)).join('');
+  if(code.length!==8){toast('Room codes are 8 letters/numbers');return}
+  net.code=code;net.status='Looking for the room…';render();
+  const peer=new Peer(RTC);net.peer=peer;let joined=false;
+  const to=setTimeout(()=>{if(!joined)leave('Couldn’t reach the room. Are you on the same WiFi as the host?')},20000);
+  peer.on('open',()=>{
+    const conn=peer.connect('odg1-'+code.toLowerCase(),{reliable:true,metadata:{name:myName()}});net.conn=conn;
+    conn.on('open',()=>{net.status='Connected over WiFi. Waiting for the host to let you in…';render()});
+    conn.on('data',m=>{
+      if(!m||typeof m!=='object')return;
+      if(m.t==='welcome'){joined=true;clearTimeout(to);net.role='guest';net.me=String(m.id);car.col=COLS[m.col]?m.col:'cyan';lights('color');net.status='';
+        guestTimer=setInterval(()=>net.tx(posMsg()),300);render()}
+      else if(m.t==='deny'){clearTimeout(to);leave(cleanName(m.why).replace(/-/g,' ')||'Not let in')}
+      else if(m.t==='s'&&joined)onState({ph:String(m.ph),goal:num(m.goal,1,99),cd:num(m.cd,0,10000),crate:m.crate&&{lane:num(m.crate.lane,0,3)|0,kind:String(m.crate.kind)},win:m.win,ps:Array.isArray(m.ps)?m.ps.slice(0,4):[]});
+      else if(m.t==='fx'&&joined)onFx(m);
+    });
+    conn.on('close',()=>{clearTimeout(to);if(net.role==='guest'||!joined)leave('Disconnected from the room')});
+  });
+  peer.on('error',e=>{clearTimeout(to);leave(e.type==='peer-unavailable'?'No room with that code. Check it and try again.':'Couldn’t join: '+e.type)});
 }
 
-$('#add').addEventListener('click',async()=>{
-  let dev;
-  try{dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]})}
-  catch(e){if(e.name!=='NotFoundError')warn('<b>Bluetooth was blocked:</b> '+String(e.message).replace(/[<>&]/g,'')+'. Open this file directly in Chrome or Edge rather than inside another app.');return}
-  if(cars.some(c=>c.dev.id===dev.id))return;
-  const car=new Car(dev);cars.push(car);active=car;
-  try{await car.connect()}catch(e){car.status('Couldn’t connect — tap Reconnect','bad')}
-});
-$('#stopAll').addEventListener('click',()=>cars.forEach(c=>c.setSpeed(0)));
-
-document.addEventListener('keydown',e=>{
-  if(!active||e.target.tagName==='INPUT')return;
-  const k={ArrowUp:()=>active.setSpeed(active.speed+100),ArrowDown:()=>active.setSpeed(active.speed-100),
-    ArrowLeft:()=>active.moveLane(-1),ArrowRight:()=>active.moveLane(1),' ':()=>active.setSpeed(0),u:()=>active.send(M.uturn())}[e.key];
-  if(k){e.preventDefault();k()}
-});
+function renderRoom(){
+  const b=$('#roomBody');
+  if(net.status){b.dataset.v='';b.dataset.sig='';pill('#rst',net.role==='solo'?'Connecting':'In room');b.innerHTML=`<div>${esc(net.status)}</div><button id="cancel">Cancel</button>`;$('#cancel').onclick=()=>leave();return}
+  if(net.role==='solo'){
+    pill('#rst','Not in a room');
+    if(b.dataset.v==='solo')return;b.dataset.v='solo';b.dataset.sig='';
+    b.innerHTML=`<div class="row"><button class="hot" id="mk">Create room</button></div>
+      <div class="row"><input type="text" id="jc" placeholder="Room code" autocapitalize="characters" autocomplete="off" maxlength="9" aria-label="Room code"><button id="jn">Join</button></div>
+      <div class="small">Both phones must be on the same WiFi.</div>`;
+    $('#mk').onclick=createRoom;$('#jn').onclick=()=>joinRoom($('#jc').value);
+    return;
+  }
+  b.dataset.v='';
+  const lock='<div class="small lock">Direct phone-to-phone over your WiFi, encrypted.</div>';
+  if(net.role==='host'){
+    pill('#rst','Hosting','ok');
+    const sig=JSON.stringify([game.ph,game.max,game.goal,net.pending.length,game.players.length]);
+    if(b.dataset.sig===sig)return;b.dataset.sig=sig;
+    b.innerHTML=`<div class="small">Room code — read it out to your bro:</div><div class="code">${esc(fmt(net.code))}</div>
+      ${net.pending.map((x,i)=>`<div class="pend"><b>${esc(x.name)} wants to join</b><button class="hot" data-ok="${i}">Let in</button><button data-no="${i}">No</button></div>`).join('')}
+      <div class="row"><label class="small">Players<select id="mx">${[2,3,4].map(n=>`<option ${n===game.max?'selected':''}>${n}</option>`).join('')}</select></label>
+      <label class="small">Laps to win<select id="gl">${[3,5,10].map(n=>`<option ${n===game.goal?'selected':''}>${n}</option>`).join('')}</select></label></div>
+      <div class="row">${game.ph==='race'||game.ph==='cd'?'<button id="end">End race</button>':'<button class="hot" id="go">'+(game.ph==='done'?'Race again':'Start race')+'</button>'}<button id="lv">Close room</button></div>${lock}`;
+    b.querySelectorAll('[data-ok]').forEach(x=>x.onclick=()=>admit(+x.dataset.ok,true));
+    b.querySelectorAll('[data-no]').forEach(x=>x.onclick=()=>admit(+x.dataset.no,false));
+    $('#mx').onchange=e=>{game.max=num(e.target.value,2,4)|0;render()};
+    $('#gl').onchange=e=>{game.goal=num(e.target.value,1,99)|0;broadcast()};
+    const go=$('#go');if(go)go.onclick=startRace;const en=$('#end');if(en)en.onclick=()=>{game.ph='lobby';game.crate=null;broadcast()};
+    $('#lv').onclick=()=>leave('Room closed');
+  }else{
+    pill('#rst','Joined','ok');
+    const sig='g'+view.ph;if(b.dataset.sig===sig)return;b.dataset.sig=sig;
+    b.innerHTML=`<div>In room <b>${esc(fmt(net.code))}</b>. ${view.ph==='lobby'?'Waiting for the host to start.':''}</div><button id="lv">Leave room</button>${lock}`;
+    $('#lv').onclick=()=>leave('You left the room');
+  }
+}
+setInterval(()=>{applySpeed();if(net.role!=='host')render()},250);
+render();
 }
 </script>
 </body>
