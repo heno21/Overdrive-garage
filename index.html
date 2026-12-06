@@ -132,7 +132,7 @@ footer li{margin-bottom:4px}
   <h2>How battle works</h2>
   <ul>
     <li>One person taps <b>Create room</b> and reads out the code. The other taps <b>Join</b>, types it, and the host taps <b>Let in</b>.</li>
-    <li>Both phones must be on the <b>same WiFi</b>. The phones talk straight to each other over your WiFi, encrypted. A free public service (PeerJS) only introduces them; game data never goes through it.</li>
+    <li>Both phones must be on the <b>same WiFi</b>. The phones talk straight to each other over your WiFi, encrypted. A free public service (PeerJS) only introduces them, and joins from outside your WiFi are blocked. Game data never goes through any server.</li>
     <li>Laser hits the nearest car ahead of you in your lane or the next one over. EMP hits cars close to you on the track. Zero health = knocked out for 4 seconds.</li>
     <li>Crates appear on the start/finish line in one lane. Cross the line in that lane to grab it.</li>
     <li>Aiming gets accurate after each car completes its first lap (that is how the page learns your track).</li>
@@ -391,7 +391,25 @@ function render(){
 }
 
 // ================= networking (PeerJS, LAN only) =================
-const RTC={config:{iceServers:[]},debug:0}; // no STUN/TURN: phones can only reach each other on the same network
+const RTC={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}]},debug:0}; // STUN only, no TURN relay: data always goes phone-to-phone
+const isPrivate=a=>/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd]|fe80)/i.test(a||'');
+// Is the link between the two phones on the same network? true / false / null (couldn't tell)
+async function sameNet(pc){
+  try{
+    const st=await pc.getStats(),by={};st.forEach(r=>by[r.id]=r);let pair=null;
+    st.forEach(r=>{if(r.type==='transport'&&r.selectedCandidatePairId)pair=by[r.selectedCandidatePairId]});
+    if(!pair)st.forEach(r=>{if(r.type==='candidate-pair'&&r.state==='succeeded'&&(r.selected||r.nominated))pair=r});
+    if(!pair)return null;
+    const Lc=by[pair.localCandidateId],Rc=by[pair.remoteCandidateId];if(!Lc||!Rc)return null;
+    if(Lc.candidateType==='relay'||Rc.candidateType==='relay')return false;
+    const ra=Rc.address||Rc.ip;
+    if(Rc.candidateType==='host'&&Lc.candidateType==='host')return true;
+    if(isPrivate(ra))return true;
+    const mine=[];st.forEach(r=>{if(r.type==='local-candidate'&&r.candidateType==='srflx')mine.push(r.address||r.ip)});
+    if(!ra||!mine.length)return null;
+    return mine.includes(ra);
+  }catch(e){return null}
+}
 const net={role:'solo',me:'me',peer:null,conn:null,code:'',pending:[],status:'',
   cross(l){if(net.role==='host'){const p=game.players.find(x=>x.id===net.me);p&&hostCross(p,l)}else if(net.role==='guest')net.tx({t:'cross',lane:l})},
   fire(w){if(net.role==='host'){const p=game.players.find(x=>x.id===net.me);p&&hostFire(p,w)}else if(net.role==='guest')net.tx({t:'fire',w})},
@@ -400,7 +418,9 @@ const net={role:'solo',me:'me',peer:null,conn:null,code:'',pending:[],status:'',
 function genCode(){const a=new Uint32Array(8);crypto.getRandomValues(a);return[...a].map(x=>ALPHA[x%ALPHA.length]).join('')}
 const fmt=c=>c.slice(0,4)+'-'+c.slice(4);
 let hostTimer,guestTimer;
-function leave(msg){
+let lastErr='';
+function errText(t,what){return t==='peer-unavailable'?'No room with that code. Check the code, and make sure the host still has the page open on screen.':['network','server-error','socket-error','socket-closed'].includes(t)?'Couldn’t reach the matchmaking service (step 1). Check your internet and try again.':'Couldn’t '+what+' ('+t+').'}
+function leave(msg){lastErr=msg||'';$('#roomBody').dataset.v='';
   clearInterval(hostTimer);clearInterval(guestTimer);
   try{net.peer&&net.peer.destroy()}catch(e){}
   Object.assign(net,{role:'solo',me:'me',peer:null,conn:null,code:'',pending:[],status:''});
@@ -419,9 +439,12 @@ function createRoom(){
     lastTick=Date.now();hostTimer=setInterval(hostTick,200);broadcast();
   });
   peer.on('connection',conn=>{
-    conn.on('open',()=>{
+    conn.on('open',async()=>{
       if(game.players.length>=game.max||game.ph!=='lobby'){conn.send({t:'deny',why:'Room is full or a race is on'});setTimeout(()=>conn.close(),400);return}
-      net.pending.push({conn,name:cleanName(conn.metadata&&conn.metadata.name)});render();
+      await new Promise(r=>setTimeout(r,400));
+      const same=conn.peerConnection?await sameNet(conn.peerConnection):null;
+      if(same===false){conn.send({t:'deny',why:'You are not on the same WiFi as the host'});setTimeout(()=>conn.close(),400);toast('Blocked a join from outside your WiFi');return}
+      net.pending.push({conn,name:cleanName(conn.metadata&&conn.metadata.name),same});render();
     });
     conn.on('data',m=>{
       const p=game.players.find(x=>x.conn===conn);if(!p||!m||typeof m!=='object')return;
@@ -437,7 +460,7 @@ function createRoom(){
       render();
     });
   });
-  peer.on('error',e=>{if(e.type==='unavailable-id'){peer.destroy();createRoom()}else if(net.role!=='host')leave('Couldn’t open a room: '+e.type)});
+  peer.on('error',e=>{if(e.type==='unavailable-id'){peer.destroy();createRoom()}else if(net.role!=='host')leave(errText(e.type,'open a room'))});
 }
 function admit(i,yes){
   const x=net.pending[i];if(!x)return;net.pending.splice(i,1);
@@ -450,12 +473,13 @@ function joinRoom(raw){
   if(!needPeer())return;
   const code=String(raw).toUpperCase().split('').filter(ch=>ALPHA.includes(ch)).join('');
   if(code.length!==8){toast('Room codes are 8 letters/numbers');return}
-  net.code=code;net.status='Looking for the room…';render();
+  net.code=code;net.status='Step 1 of 3: finding the room…';render();
   const peer=new Peer(RTC);net.peer=peer;let joined=false;
-  const to=setTimeout(()=>{if(!joined)leave('Couldn’t reach the room. Are you on the same WiFi as the host?')},20000);
+  const to=setTimeout(()=>{if(!joined)leave(net.status.startsWith('Step 3')?'The host didn’t let you in yet. Try again.':'Found the room but the phones couldn’t link up (step 2). Check both phones are on the same WiFi, not cellular, and that Bluefy is allowed under iPhone Settings → Privacy → Local Network.')},25000);
   peer.on('open',()=>{
+    net.status='Step 2 of 3: linking the phones over WiFi…';render();
     const conn=peer.connect('odg1-'+code.toLowerCase(),{reliable:true,metadata:{name:myName()}});net.conn=conn;
-    conn.on('open',()=>{net.status='Connected over WiFi. Waiting for the host to let you in…';render()});
+    conn.on('open',()=>{net.status='Step 3 of 3: linked! Waiting for the host to tap Let in…';render()});
     conn.on('data',m=>{
       if(!m||typeof m!=='object')return;
       if(m.t==='welcome'){joined=true;clearTimeout(to);net.role='guest';net.me=String(m.id);car.col=COLS[m.col]?m.col:'cyan';lights('color');net.status='';
@@ -466,7 +490,7 @@ function joinRoom(raw){
     });
     conn.on('close',()=>{clearTimeout(to);if(net.role==='guest'||!joined)leave('Disconnected from the room')});
   });
-  peer.on('error',e=>{clearTimeout(to);leave(e.type==='peer-unavailable'?'No room with that code. Check it and try again.':'Couldn’t join: '+e.type)});
+  peer.on('error',e=>{clearTimeout(to);leave(errText(e.type,'join'))});
 }
 
 function renderRoom(){
@@ -477,8 +501,8 @@ function renderRoom(){
     if(b.dataset.v==='solo')return;b.dataset.v='solo';b.dataset.sig='';
     b.innerHTML=`<div class="row"><button class="hot" id="mk">Create room</button></div>
       <div class="row"><input type="text" id="jc" placeholder="Room code" autocapitalize="characters" autocomplete="off" maxlength="9" aria-label="Room code"><button id="jn">Join</button></div>
-      <div class="small">Both phones must be on the same WiFi.</div>`;
-    $('#mk').onclick=createRoom;$('#jn').onclick=()=>joinRoom($('#jc').value);
+      <div class="small">Both phones must be on the same WiFi. Keep this page open on screen while you play.</div><div id="err" class="small" style="color:var(--bad)"></div>`;$('#err').textContent=lastErr;
+    $('#mk').onclick=()=>{lastErr='';createRoom()};$('#jn').onclick=()=>joinRoom($('#jc').value);
     return;
   }
   b.dataset.v='';
@@ -488,7 +512,7 @@ function renderRoom(){
     const sig=JSON.stringify([game.ph,game.max,game.goal,net.pending.length,game.players.length]);
     if(b.dataset.sig===sig)return;b.dataset.sig=sig;
     b.innerHTML=`<div class="small">Room code — read it out to your bro:</div><div class="code">${esc(fmt(net.code))}</div>
-      ${net.pending.map((x,i)=>`<div class="pend"><b>${esc(x.name)} wants to join</b><button class="hot" data-ok="${i}">Let in</button><button data-no="${i}">No</button></div>`).join('')}
+      ${net.pending.map((x,i)=>`<div class="pend"><b>${esc(x.name)} wants to join<br><span class="small">${x.same?'Same WiFi: confirmed':'Same WiFi: couldn’t check'}</span></b><button class="hot" data-ok="${i}">Let in</button><button data-no="${i}">No</button></div>`).join('')}
       <div class="row"><label class="small">Players<select id="mx">${[2,3,4].map(n=>`<option ${n===game.max?'selected':''}>${n}</option>`).join('')}</select></label>
       <label class="small">Laps to win<select id="gl">${[3,5,10].map(n=>`<option ${n===game.goal?'selected':''}>${n}</option>`).join('')}</select></label></div>
       <div class="row">${game.ph==='race'||game.ph==='cd'?'<button id="end">End race</button>':'<button class="hot" id="go">'+(game.ph==='done'?'Race again':'Start race')+'</button>'}<button id="lv">Close room</button></div>${lock}`;
@@ -496,7 +520,7 @@ function renderRoom(){
     b.querySelectorAll('[data-no]').forEach(x=>x.onclick=()=>admit(+x.dataset.no,false));
     $('#mx').onchange=e=>{game.max=num(e.target.value,2,4)|0;render()};
     $('#gl').onchange=e=>{game.goal=num(e.target.value,1,99)|0;broadcast()};
-    const go=$('#go');if(go)go.onclick=startRace;const en=$('#end');if(en)en.onclick=()=>{game.ph='lobby';game.crate=null;broadcast()};
+    lastErr='';const go=$('#go');if(go)go.onclick=startRace;const en=$('#end');if(en)en.onclick=()=>{game.ph='lobby';game.crate=null;broadcast()};
     $('#lv').onclick=()=>leave('Room closed');
   }else{
     pill('#rst','Joined','ok');
