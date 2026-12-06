@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overdrive Garage</title>
+<style>
+/* VOICE: pit-lane, punchy, plain-spoken
+   IDEA: a race-car dashboard per car
+   PICTURE: the big throttle + lane strip is the working thing
+   COLOUR: asphalt black, lane-paint white, signal orange accent
+   LAYOUT: one column of car cards, controls thumb-sized */
+:root{--bg:#121417;--card:#1c1f24;--line:#2c3139;--ink:#f1f2f4;--dim:#9aa1ab;--hot:#ff6a1a;--ok:#36d27a;--bad:#ff4d5e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+button{font:inherit;color:inherit;background:var(--line);border:0;border-radius:12px;min-height:48px;padding:0 16px;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+button:active{transform:scale(.97)}
+.hot{background:var(--hot);color:#111;font-weight:700}
+</style>
+</head>
+<body>
+<style>
+header{padding:24px max(5vw,16px) 8px;max-width:760px;margin:auto}
+h1{font-size:clamp(30px,8vw,44px);line-height:1.05;margin:0 0 6px;letter-spacing:-.02em}
+h1 span{color:var(--hot)}
+.sub{color:var(--dim);margin:0 0 16px}
+#warn{display:none;background:#3a1d22;border:1px solid var(--bad);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+#warn b{color:#ffb3bb}
+.bar{display:flex;gap:10px;flex-wrap:wrap}
+.bar button{flex:1 1 200px}
+</style>
+<header>
+  <h1>Overdrive <span>Garage</span></h1>
+  <p class="sub">Free Bluetooth controller for Anki Drive / Overdrive cars. No account, no servers.</p>
+  <div id="warn"></div>
+  <div class="bar">
+    <button class="hot" id="add">+ Connect a car</button>
+    <button id="stopAll">Stop all cars</button>
+  </div>
+</header>
+
+<style>
+main{max-width:760px;margin:auto;padding:8px max(5vw,16px) 24px;display:grid;gap:16px}
+.car{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;display:grid;gap:14px}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.name{font-weight:700;font-size:20px;flex:1}
+.pill{font-size:13px;color:var(--dim);background:#0e1013;border-radius:99px;padding:4px 10px;white-space:nowrap}
+.pill.ok{color:var(--ok)}.pill.bad{color:var(--bad)}
+.speedo{display:flex;align-items:baseline;gap:8px}
+.speedo b{font-size:clamp(40px,12vw,64px);line-height:1;font-variant-numeric:tabular-nums}
+.speedo span{color:var(--dim)}
+input[type=range]{width:100%;height:44px;accent-color:var(--hot)}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.lanes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;background:#0a0b0d;border-radius:12px;padding:6px;border-left:4px solid #ddd;border-right:4px solid #ddd}
+.lane{height:28px;border-radius:6px;background:repeating-linear-gradient(90deg,#222 0 10px,#2a2a2a 10px 20px)}
+.lane.on{background:var(--hot)}
+.colors{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.sw{width:44px;height:44px;min-height:44px;border-radius:50%;padding:0;border:3px solid #0006}
+.small{font-size:13px;color:var(--dim)}
+.empty{color:var(--dim);text-align:center;border:2px dashed var(--line);border-radius:18px;padding:28px 16px}
+</style>
+<main id="cars">
+  <div class="empty" id="empty">No cars yet. Take a car off its charger, set it on the track, then tap <b>Connect a car</b>.</div>
+</main>
+
+<style>
+footer{max-width:760px;margin:auto;padding:0 max(5vw,16px) 40px;color:var(--dim);font-size:14px}
+footer h2{color:var(--ink);font-size:17px;margin:20px 0 6px}
+footer li{margin-bottom:4px}
+</style>
+<footer>
+  <h2>Tips</h2>
+  <ul>
+    <li>Works in Chrome or Edge on Android, Windows, Mac and ChromeOS. On iPhone/iPad, open it in the free <b>Bluefy</b> browser (Safari has no Bluetooth for web pages).</li>
+    <li>Only one app can hold a car at a time. Close the official Overdrive app first.</li>
+    <li>Each person can open this on their own phone and connect their own car to race.</li>
+    <li>Desktop keys: ↑/↓ speed, ←/→ lane, Space stop, U u-turn (controls the most recent car).</li>
+  </ul>
+</footer>
+
+<script>
+{
+const SVC='be15beef-6186-407e-8381-0bd89c4d8df4',
+      RD ='be15bee0-6186-407e-8381-0bd89c4d8df4',
+      WR ='be15bee1-6186-407e-8381-0bd89c4d8df4';
+const LANES=[-68,-23,23,68];
+const COLORS=[['#ff2a2a',14,0,0],['#ff8a00',14,5,0],['#ffe600',14,12,0],['#22e04a',0,14,0],['#18c8ff',0,10,14],['#2a5bff',0,0,14],['#c02aff',10,0,14],['#ffffff',14,14,14]];
+const $=s=>document.querySelector(s);
+const cars=[];let active=null;
+
+// ---- message builders (Anki Drive SDK protocol, little-endian) ----
+function pkt(n,fill){const dv=new DataView(new ArrayBuffer(n));fill(dv);return dv.buffer}
+const M={
+  sdk:()=>new Uint8Array([3,0x90,1,1]).buffer,
+  speed:(v,a=12000)=>pkt(7,d=>{d.setUint8(0,6);d.setUint8(1,0x24);d.setInt16(2,v,true);d.setInt16(4,a,true);d.setUint8(6,0)}),
+  center:(o)=>pkt(6,d=>{d.setUint8(0,5);d.setUint8(1,0x2c);d.setFloat32(2,o,true)}),
+  lane:(o)=>pkt(12,d=>{d.setUint8(0,11);d.setUint8(1,0x25);d.setUint16(2,600,true);d.setUint16(4,6000,true);d.setFloat32(6,o,true);d.setUint8(10,0);d.setUint8(11,0)}),
+  uturn:()=>new Uint8Array([3,0x32,3,0]).buffer,
+  battery:()=>new Uint8Array([1,0x1a]).buffer,
+  lights:(on)=>new Uint8Array([2,0x1d,on?0x11:0x01]).buffer,
+  color:(r,g,b)=>new Uint8Array([17,0x33,3, 0,0,r,r,0, 3,0,g,g,0, 2,0,b,b,0]).buffer,
+  bye:()=>new Uint8Array([1,0x0d]).buffer
+};
+
+// ---- support check ----
+function warn(html){const w=$('#warn');w.innerHTML=html;w.style.display='block'}
+const ios=/iPhone|iPad|iPod/.test(navigator.userAgent);
+if(!navigator.bluetooth){
+  warn(ios?'<b>This browser can’t use Bluetooth.</b> On iPhone/iPad, install the free <b>Bluefy</b> browser from the App Store and open this page in it.'
+          :'<b>This browser can’t use Bluetooth.</b> Open this page in Chrome or Edge. It must be opened as a local file on a computer, or from an https:// address.');
+  $('#add').disabled=true;
+}
+
+// ---- one car ----
+class Car{
+  constructor(dev){this.dev=dev;this.q=Promise.resolve();this.speed=0;this.lane=1;this.lightsOn=true;this.build()}
+  send(buf){this.q=this.q.then(()=>(this.wr.writeValueWithoutResponse?this.wr.writeValueWithoutResponse(buf):this.wr.writeValue(buf))).catch(e=>this.status('Send failed','bad'));return this.q}
+  async connect(){
+    this.status('Connecting…');
+    const srv=await this.dev.gatt.connect();
+    const s=await srv.getPrimaryService(SVC);
+    this.wr=await s.getCharacteristic(WR);
+    const rd=await s.getCharacteristic(RD);
+    rd.addEventListener('characteristicvaluechanged',e=>this.onMsg(e.target.value));
+    await rd.startNotifications();
+    this.dev.addEventListener('gattserverdisconnected',()=>{this.status('Disconnected','bad');clearInterval(this.t)});
+    await this.send(M.sdk());
+    await this.send(M.center(0));
+    await this.send(M.lights(true));
+    await this.send(M.battery());
+    this.t=setInterval(()=>this.send(M.battery()),10000);
+    this.status('Ready','ok');
+  }
+  onMsg(dv){
+    if(dv.byteLength<2)return;const id=dv.getUint8(1);
+    if(id===0x1b&&dv.byteLength>=4){const mv=dv.getUint16(2,true);const pct=Math.max(0,Math.min(100,Math.round((mv-3300)/9)));this.el.querySelector('.bat').textContent='Battery '+pct+'%'}
+    else if(id===0x27&&dv.byteLength>=9){
+      const off=dv.getFloat32(4,true),sp=dv.getUint16(8,true);
+      this.el.querySelector('.live').textContent=sp+' mm/s on piece '+dv.getUint8(3);
+      let best=0;LANES.forEach((l,i)=>{if(Math.abs(l-off)<Math.abs(LANES[best]-off))best=i});this.setLaneUI(best);
+      this.status('On track','ok');
+    }
+    else if(id===0x2b){this.status('Lost the track','bad')}
+  }
+  status(t,c=''){const p=this.el.querySelector('.st');p.textContent=t;p.className='pill st '+c}
+  setSpeed(v){
+    v=Math.max(0,Math.min(1200,Math.round(v)));this.speed=v;
+    this.el.querySelector('.speedo b').textContent=v;this.el.querySelector('input').value=v;
+    clearTimeout(this.sd);this.sd=setTimeout(()=>this.send(M.speed(v)),60);
+  }
+  setLaneUI(i){this.lane=i;this.el.querySelectorAll('.lane').forEach((l,k)=>l.classList.toggle('on',k===i))}
+  moveLane(d){const old=this.lane,i=Math.max(0,Math.min(3,old+d));if(i===old)return;this.setLaneUI(i);this.send(M.center(LANES[old]));this.send(M.lane(LANES[i]))}
+  build(){
+    const el=document.createElement('section');el.className='car';this.el=el;
+    el.innerHTML=`<div class="top"><span class="name"></span><span class="pill bat">Battery –</span><span class="pill st">…</span></div>
+      <div class="speedo"><b>0</b><span>mm/s</span></div>
+      <input type="range" min="0" max="1200" step="25" value="0" aria-label="Speed">
+      <div class="row"><button data-a="slow">Cruise</button><button data-a="fast">Fast</button><button class="hot" data-a="stop">Stop</button></div>
+      <div class="lanes" aria-label="Lane">${'<div class="lane"></div>'.repeat(4)}</div>
+      <div class="row"><button data-a="left">◀ Lane</button><button data-a="uturn">U-turn</button><button data-a="right">Lane ▶</button></div>
+      <div class="colors"><span class="small">Engine light</span>${COLORS.map((c,i)=>`<button class="sw" data-c="${i}" style="background:${c[0]}" aria-label="Color ${i+1}"></button>`).join('')}</div>
+      <div class="row"><button data-a="lights">Headlights</button><button data-a="re">Reconnect</button><button data-a="drop">Disconnect</button></div>
+      <div class="small live">Waiting for track data…</div>`;
+    el.querySelector('.name').textContent=this.dev.name||'Car';
+    this.setLaneUI(1);
+    el.querySelector('input').addEventListener('input',e=>{active=this;this.setSpeed(+e.target.value)});
+    el.addEventListener('click',e=>{
+      const b=e.target.closest('button');if(!b)return;active=this;
+      if(b.dataset.c){const c=COLORS[b.dataset.c];this.send(M.color(c[1],c[2],c[3]));return}
+      ({slow:()=>this.setSpeed(450),fast:()=>this.setSpeed(900),stop:()=>this.setSpeed(0),
+        left:()=>this.moveLane(-1),right:()=>this.moveLane(1),uturn:()=>this.send(M.uturn()),
+        lights:()=>{this.lightsOn=!this.lightsOn;this.send(M.lights(this.lightsOn))},
+        re:()=>this.connect().catch(err=>this.status('Couldn’t reconnect','bad')),
+        drop:()=>{this.send(M.speed(0));this.send(M.bye()).then(()=>this.dev.gatt.disconnect())}
+      })[b.dataset.a]?.();
+    });
+    $('#empty').style.display='none';$('#cars').append(el);
+  }
+}
+
+$('#add').addEventListener('click',async()=>{
+  let dev;
+  try{dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]})}
+  catch(e){if(e.name!=='NotFoundError')warn('<b>Bluetooth was blocked:</b> '+String(e.message).replace(/[<>&]/g,'')+'. Open this file directly in Chrome or Edge rather than inside another app.');return}
+  if(cars.some(c=>c.dev.id===dev.id))return;
+  const car=new Car(dev);cars.push(car);active=car;
+  try{await car.connect()}catch(e){car.status('Couldn’t connect — tap Reconnect','bad')}
+});
+$('#stopAll').addEventListener('click',()=>cars.forEach(c=>c.setSpeed(0)));
+
+document.addEventListener('keydown',e=>{
+  if(!active||e.target.tagName==='INPUT')return;
+  const k={ArrowUp:()=>active.setSpeed(active.speed+100),ArrowDown:()=>active.setSpeed(active.speed-100),
+    ArrowLeft:()=>active.moveLane(-1),ArrowRight:()=>active.moveLane(1),' ':()=>active.setSpeed(0),u:()=>active.send(M.uturn())}[e.key];
+  if(k){e.preventDefault();k()}
+});
+}
+</script>
+</body>
+</html>
