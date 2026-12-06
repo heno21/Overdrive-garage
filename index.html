@@ -132,7 +132,7 @@ footer li{margin-bottom:4px}
   <h2>How battle works</h2>
   <ul>
     <li>One person taps <b>Create room</b> and reads out the code. The other taps <b>Join</b>, types it, and the host taps <b>Let in</b>.</li>
-    <li>Both phones must be on the <b>same WiFi</b>. Joins from other networks are blocked. The phones link directly when your router allows it; otherwise game data passes through a free PeerJS relay, encrypted end-to-end so the relay can’t read it.</li>
+    <li>Both phones must be on the <b>same WiFi</b>. Joins from other networks are blocked. Game messages pass through a free public relay, scrambled with a key made from your room code, so the relay can’t read or fake them.</li>
     <li>Laser hits the nearest car ahead of you in your lane or the next one over. EMP hits cars close to you on the track. Zero health = knocked out for 4 seconds.</li>
     <li>Crates appear on the start/finish line in one lane. Cross the line in that lane to grab it.</li>
     <li>Aiming gets accurate after each car completes its first lap (that is how the page learns your track).</li>
@@ -147,7 +147,7 @@ footer li{margin-bottom:4px}
 <div id="cd"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 {
 // ================= constants =================
@@ -349,11 +349,12 @@ function startRace(){
 }
 function snapshot(){const now=Date.now();return{t:'s',ph:game.ph,goal:game.goal,cd:Math.max(0,game.cdEnd-now),crate:game.crate,win:game.win,
   ps:game.players.map(p=>({id:p.id,name:p.name,col:p.col,hp:Math.round(p.hp),en:Math.round(p.en),laps:p.laps,ko:p.ko,sh:p.sh>now,dd:p.dd,dis:p.dis>now,on:p.on,f:p.f}))}}
-function broadcast(){const s=snapshot();game.players.forEach(p=>{if(p.conn)try{p.conn.send(s)}catch(e){}});onState(s)}
+function broadcast(){const s=snapshot();if(net.role==='host'&&game.players.length>1)linkSend('*',s);onState(s)}
 let lastTick=Date.now();
 function hostTick(){
   const now=Date.now(),dt=(now-lastTick)/1000;lastTick=now;
   const me=game.players.find(p=>p.id===net.me);if(me)hostPos(me,posMsg());
+  hostLiveness();
   game.players.forEach(p=>{p.msgs=0;if(p.dis<=now)p.en=Math.min(100,p.en+6*dt);if(p.dis&&p.dis<=now&&p.hp===0){p.hp=60;p.dis=0;fxTo(p,'revive')}});
   if(game.ph==='cd'&&now>=game.cdEnd)game.ph='race';
   if(game.ph==='race'){
@@ -390,16 +391,15 @@ function render(){
   drawLanes();renderRoom();
 }
 
-// ================= networking (PeerJS, LAN only) =================
+// ================= networking: encrypted relay, room-code keyed =================
 const STUN=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}];
-const RTC={debug:0}; // PeerJS defaults: STUN for direct links, plus an encrypted TURN relay as fallback
-const isPrivate=a=>/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd]|fe80)/i.test(a||'');
-// This phone's internet-facing address(es), to check two phones share a WiFi
+const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+// This phone's internet-facing address, used to check both phones share a WiFi
 function myPublicIPs(){
   return new Promise(res=>{
     let pc;const ips=new Set();
     try{pc=new RTCPeerConnection({iceServers:STUN})}catch(e){return res([])}
-    pc.createDataChannel('x');
+    try{pc.createDataChannel('x')}catch(e){}
     pc.onicecandidate=e=>{const c=e.candidate&&e.candidate.candidate;if(c&&/ typ srflx/.test(c)){const ip=c.split(' ')[4];if(ip)ips.add(ip)}};
     pc.createOffer().then(o=>pc.setLocalDescription(o)).catch(()=>{});
     setTimeout(()=>{try{pc.close()}catch(e){}res([...ips])},3000);
@@ -407,101 +407,160 @@ function myPublicIPs(){
 }
 const v6net=ip=>ip.includes(':')?ip.toLowerCase().split(':').slice(0,4).join(':'):ip;
 function ipMatch(a,b){if(!a.length||!b.length)return null;const A=new Set(a.map(v6net));return b.some(x=>A.has(v6net(x)))}
-// 'direct' | 'relay' | null
-async function linkType(pc){
-  try{
-    const st=await pc.getStats(),by={};st.forEach(r=>by[r.id]=r);let pair=null;
-    st.forEach(r=>{if(r.type==='transport'&&r.selectedCandidatePairId)pair=by[r.selectedCandidatePairId]});
-    if(!pair)st.forEach(r=>{if(r.type==='candidate-pair'&&r.state==='succeeded'&&(r.selected||r.nominated))pair=r});
-    if(!pair)return null;const Lc=by[pair.localCandidateId],Rc=by[pair.remoteCandidateId];if(!Lc||!Rc)return null;
-    if(Lc.candidateType==='relay'||Rc.candidateType==='relay')return 'relay';
-    return isPrivate(Rc.address||Rc.ip)||Rc.candidateType==='host'?'direct':null;
-  }catch(e){return null}
-}
 let hostIPs=[];
-const net={role:'solo',me:'me',peer:null,conn:null,code:'',pending:[],status:'',
+
+// --- crypto: key + topic both derived from the room code (PBKDF2, 200k rounds) ---
+const b64=u=>{let s='';new Uint8Array(u).forEach(x=>s+=String.fromCharCode(x));return btoa(s)};
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function roomKeys(code){
+  const enc=new TextEncoder();
+  const base=await crypto.subtle.importKey('raw',enc.encode('odg1:'+code),'PBKDF2',false,['deriveBits']);
+  const bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:enc.encode('overdrive-garage-v1'),iterations:200000,hash:'SHA-256'},base,384));
+  const key=await crypto.subtle.importKey('raw',bits.slice(0,32),'AES-GCM',false,['encrypt','decrypt']);
+  return{key,topic:'odg1/'+[...bits.slice(32)].map(x=>x.toString(16).padStart(2,'0')).join('')};
+}
+const link={cli:null,key:null,topic:'',id:'',onmsg:null};
+async function seal(o){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},link.key,new TextEncoder().encode(JSON.stringify(o)));return b64(iv)+'.'+b64(ct)}
+async function unseal(s){try{const[a,b]=s.split('.');const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(a)},link.key,unb64(b));return JSON.parse(new TextDecoder().decode(pt))}catch(e){return null}}
+function tryBroker(url){
+  return new Promise((res,rej)=>{
+    let c;try{c=mqtt.connect(url,{clientId:'odg_'+link.id,clean:true,connectTimeout:7000,reconnectPeriod:2000,keepalive:30})}catch(e){return rej(e)}
+    const t=setTimeout(()=>{try{c.end(true)}catch(e){}rej(new Error('timeout'))},8000);
+    c.once('connect',()=>{clearTimeout(t);res(c)});
+    c.once('error',e=>{clearTimeout(t);try{c.end(true)}catch(x){}rej(e)});
+  });
+}
+async function linkUp(code,onmsg){
+  if(typeof mqtt==='undefined')throw new Error('nolib');
+  if(!window.crypto||!crypto.subtle)throw new Error('nocrypto');
+  Object.assign(link,await roomKeys(code));link.onmsg=onmsg;
+  link.id=[...crypto.getRandomValues(new Uint8Array(6))].map(x=>x.toString(16).padStart(2,'0')).join('');
+  for(const url of BROKERS){try{link.cli=await tryBroker(url);break}catch(e){link.cli=null}}
+  if(!link.cli)throw new Error('broker');
+  link.cli.on('message',async(tp,buf)=>{
+    if(tp!==link.topic)return;
+    const m=await unseal(new TextDecoder().decode(buf));
+    if(!m||typeof m!=='object'||m.from===link.id||(m.to!=='*'&&m.to!==link.id))return;
+    if(Math.abs(Date.now()-num(m.ts,0,9e15))>120000)return; // drop stale/replayed messages
+    link.onmsg&&link.onmsg(String(m.from),m.body);
+  });
+  await new Promise((res,rej)=>link.cli.subscribe(link.topic,{qos:0},e=>e?rej(e):res()));
+}
+async function linkSend(to,body){if(!link.cli)return;try{link.cli.publish(link.topic,await seal({from:link.id,to,ts:Date.now(),body}),{qos:0})}catch(e){}}
+function linkDown(){const c=link.cli;link.cli=null;link.onmsg=null;setTimeout(()=>{try{c&&c.end(true)}catch(e){}},400)}
+function netErr(e,step){
+  const m=e&&e.message;
+  return m==='nolib'?'Battle needs internet to load. Check your connection and reload.'
+    :m==='nocrypto'?'This browser can’t encrypt. Use Bluefy on iPhone or Chrome on Android.'
+    :'Couldn’t reach the game relay ('+step+'). Check your internet and try again.';
+}
+
+const net={role:'solo',me:'me',code:'',pending:[],status:'',hostId:'',lastHost:0,
   cross(l){if(net.role==='host'){const p=game.players.find(x=>x.id===net.me);p&&hostCross(p,l)}else if(net.role==='guest')net.tx({t:'cross',lane:l})},
   fire(w){if(net.role==='host'){const p=game.players.find(x=>x.id===net.me);p&&hostFire(p,w)}else if(net.role==='guest')net.tx({t:'fire',w})},
-  tx(m){try{net.conn&&net.conn.open&&net.conn.send(m)}catch(e){}}
+  tx(m){if(net.hostId)linkSend(net.hostId,m)}
 };
 function genCode(){const a=new Uint32Array(8);crypto.getRandomValues(a);return[...a].map(x=>ALPHA[x%ALPHA.length]).join('')}
 const fmt=c=>c.slice(0,4)+'-'+c.slice(4);
-let hostTimer,guestTimer;
-let lastErr='';
-function errText(t,what){return t==='peer-unavailable'?'No room with that code. Check the code, and make sure the host still has the page open on screen.':['network','server-error','socket-error','socket-closed'].includes(t)?'Couldn’t reach the matchmaking service (step 1). Check your internet and try again.':'Couldn’t '+what+' ('+t+').'}
-function leave(msg){lastErr=msg||'';$('#roomBody').dataset.v='';
-  clearInterval(hostTimer);clearInterval(guestTimer);
-  try{net.peer&&net.peer.destroy()}catch(e){}
-  Object.assign(net,{role:'solo',me:'me',peer:null,conn:null,code:'',pending:[],status:''});
+let hostTimer,guestTimer,joinTimer,joinTO,lastErr='';
+const conns=new Map();
+function leave(msg){
+  lastErr=msg||'';$('#roomBody').dataset.v='';
+  clearInterval(hostTimer);clearInterval(guestTimer);clearInterval(joinTimer);clearTimeout(joinTO);
+  if(net.role==='host')linkSend('*',{t:'bye'});else if(net.hostId)linkSend(net.hostId,{t:'bye'});
+  linkDown();conns.clear();
+  Object.assign(net,{role:'solo',me:'me',code:'',pending:[],status:'',hostId:'',lastHost:0});
   game.players=[];game.ph='lobby';view={ph:'free',goal:5,cd:0,crate:null,win:null,ps:[]};
   if(msg)toast(msg);applySpeed();render();
 }
-function needPeer(){if(typeof Peer==='undefined'){toast('Battle needs internet to load. Check your WiFi and reload.');return false}return true}
 
-function createRoom(){
-  if(!needPeer())return;
-  const code=genCode();net.code=code;net.status='Opening room…';render();myPublicIPs().then(x=>hostIPs=x);
-  const peer=new Peer('odg1-'+code.toLowerCase(),RTC);net.peer=peer;
-  peer.on('open',()=>{
-    net.role='host';net.me='h';net.status='';
-    game.players=[mkP('h',myName(),car.col)];game.ph='lobby';
-    lastTick=Date.now();hostTimer=setInterval(hostTick,200);broadcast();
+// ---- host ----
+function mkConn(id,m){
+  const c={id,metadata:{name:m.name},_ips:Array.isArray(m.ips)?m.ips.slice(0,6).map(String):[],open:true,last:Date.now(),h:{},
+    on(e,f){(c.h[e]=c.h[e]||[]).push(f)},emit(e,a){(c.h[e]||[]).forEach(f=>f(a))},
+    send(x){linkSend(id,x)},
+    close(){if(!c.open)return;c.open=false;linkSend(id,{t:'bye'});conns.delete(id);c.emit('close')}};
+  return c;
+}
+async function createRoom(){
+  const code=genCode();net.code=code;net.status='Opening room…';render();
+  myPublicIPs().then(x=>hostIPs=x);
+  try{await linkUp(code,hostOnMsg)}catch(e){if(net.code===code)leave(netErr(e,'step 1'));return}
+  if(net.code!==code){linkDown();return} // cancelled meanwhile
+  net.role='host';net.me='h';net.status='';
+  game.players=[mkP('h',myName(),car.col)];game.ph='lobby';
+  lastTick=Date.now();hostTimer=setInterval(hostTick,250);broadcast();
+}
+function hostOnMsg(from,m){
+  if(!m||typeof m!=='object')return;
+  let c=conns.get(from);
+  if(m.t==='join'){
+    if(c){if(net.pending.some(x=>x.conn===c))c.send({t:'wait'});return}
+    if(conns.size>=8)return;
+    c=mkConn(from,m);conns.set(from,c);onIncoming(c);return;
+  }
+  if(!c)return;
+  c.last=Date.now();
+  if(m.t==='bye'){c.open=false;conns.delete(from);c.emit('close');return}
+  c.emit('data',m);
+}
+function onIncoming(conn){
+  conn.on('data',m=>{
+    const p=game.players.find(x=>x.conn===conn);if(!p)return;
+    if(++p.msgs>20)return; // flood guard
+    if(m.t==='pos')hostPos(p,m);
+    else if(m.t==='cross')hostCross(p,m.lane);
+    else if(m.t==='fire'){const now=Date.now();if(now-p.lastFire>=300){p.lastFire=now;hostFire(p,String(m.w))}}
   });
-  peer.on('connection',conn=>{
-    conn.on('open',async()=>{
-      if(game.players.length>=game.max||game.ph!=='lobby'){conn.send({t:'deny',why:'Room is full or a race is on'});setTimeout(()=>conn.close(),400);return}
-      for(let i=0;i<20&&!conn._ips;i++)await new Promise(r=>setTimeout(r,250));
-      const link=conn.peerConnection?await linkType(conn.peerConnection):null;
-      const same=link==='direct'?true:ipMatch(hostIPs,conn._ips||[]);
-      if(same===false){conn.send({t:'deny',why:'You are not on the same WiFi as the host'});setTimeout(()=>conn.close(),400);toast('Blocked a join from outside your WiFi');return}
-      net.pending.push({conn,name:cleanName(conn.metadata&&conn.metadata.name),same,link});render();
-    });
-    conn.on('data',m=>{
-      if(m&&m.t==='net'&&!conn._ips){conn._ips=Array.isArray(m.ips)?m.ips.slice(0,6).map(String):[];return}
-      const p=game.players.find(x=>x.conn===conn);if(!p||!m||typeof m!=='object')return;
-      if(++p.msgs>20)return; // flood guard (per 200 ms)
-      if(m.t==='pos')hostPos(p,m);
-      else if(m.t==='cross')hostCross(p,m.lane);
-      else if(m.t==='fire'){const now=Date.now();if(now-p.lastFire>=300){p.lastFire=now;hostFire(p,String(m.w))}}
-    });
-    conn.on('close',()=>{
-      net.pending=net.pending.filter(x=>x.conn!==conn);
-      const p=game.players.find(x=>x.conn===conn);
-      if(p){game.players=game.players.filter(x=>x!==p);toast(cleanName(p.name)+' left')}
-      render();
-    });
+  conn.on('close',()=>{
+    net.pending=net.pending.filter(x=>x.conn!==conn);
+    const p=game.players.find(x=>x.conn===conn);
+    if(p){game.players=game.players.filter(x=>x!==p);toast(cleanName(p.name)+' left')}
+    render();
   });
-  peer.on('error',e=>{if(e.type==='unavailable-id'){peer.destroy();createRoom()}else if(net.role!=='host')leave(errText(e.type,'open a room'))});
+  if(game.players.length>=game.max||game.ph!=='lobby'){conn.send({t:'deny',why:'Room is full or a race is on'});setTimeout(()=>conn.close(),300);return}
+  const same=ipMatch(hostIPs,conn._ips);
+  if(same===false){conn.send({t:'deny',why:'You are not on the same WiFi as the host'});setTimeout(()=>conn.close(),300);toast('Blocked a join from outside your WiFi');return}
+  net.pending.push({conn,name:cleanName(conn.metadata.name),same});conn.send({t:'wait'});render();
 }
 function admit(i,yes){
   const x=net.pending[i];if(!x)return;net.pending.splice(i,1);
-  if(!yes||game.players.length>=game.max){try{x.conn.send({t:'deny',why:'The host said no'})}catch(e){}setTimeout(()=>x.conn.close(),400);render();return}
+  if(!yes||game.players.length>=game.max){x.conn.send({t:'deny',why:'The host said no'});setTimeout(()=>x.conn.close(),300);render();return}
   const used=new Set(game.players.map(p=>p.col));const col=Object.keys(COLS).find(c=>!used.has(c))||'cyan';
-  const id='g'+Math.random().toString(36).slice(2,8);
+  const id='g'+[...crypto.getRandomValues(new Uint8Array(4))].map(v=>v.toString(16)).join('');
   game.players.push(mkP(id,x.name,col,x.conn));x.conn.send({t:'welcome',id,col});broadcast();
 }
-function joinRoom(raw){
-  if(!needPeer())return;
+function hostLiveness(){const now=Date.now();conns.forEach(c=>{if(now-c.last>12000)c.close()})}
+
+// ---- guest ----
+async function joinRoom(raw){
   const code=String(raw).toUpperCase().split('').filter(ch=>ALPHA.includes(ch)).join('');
   if(code.length!==8){toast('Room codes are 8 letters/numbers');return}
-  net.code=code;net.status='Step 1 of 3: finding the room…';render();
-  const peer=new Peer(RTC);net.peer=peer;let joined=false;const ipsP=myPublicIPs();
-  const to=setTimeout(()=>{if(!joined)leave(net.status.startsWith('Step 3')?'The host didn’t let you in yet. Try again.':'Found the room but the phones couldn’t link up (step 2). Reload the page on both phones and try again. If it keeps happening, turn off any VPN or Private Relay.')},25000);
-  peer.on('open',()=>{
-    net.status='Step 2 of 3: linking the phones (can take 10–15 s)…';render();
-    const conn=peer.connect('odg1-'+code.toLowerCase(),{reliable:true,metadata:{name:myName()}});net.conn=conn;
-    conn.on('open',async()=>{net.status='Step 3 of 3: linked! Waiting for the host to tap Let in…';render();net.tx({t:'net',ips:await ipsP});net.link=await linkType(conn.peerConnection)});
-    conn.on('data',m=>{
-      if(!m||typeof m!=='object')return;
-      if(m.t==='welcome'){joined=true;clearTimeout(to);net.role='guest';net.me=String(m.id);car.col=COLS[m.col]?m.col:'cyan';lights('color');net.status='';
-        guestTimer=setInterval(()=>net.tx(posMsg()),300);render()}
-      else if(m.t==='deny'){clearTimeout(to);leave(cleanName(m.why).replace(/-/g,' ')||'Not let in')}
-      else if(m.t==='s'&&joined)onState({ph:String(m.ph),goal:num(m.goal,1,99),cd:num(m.cd,0,10000),crate:m.crate&&{lane:num(m.crate.lane,0,3)|0,kind:String(m.crate.kind)},win:m.win,ps:Array.isArray(m.ps)?m.ps.slice(0,4):[]});
-      else if(m.t==='fx'&&joined)onFx(m);
-    });
-    conn.on('close',()=>{clearTimeout(to);if(net.role==='guest'||!joined)leave('Disconnected from the room')});
-  });
-  peer.on('error',e=>{clearTimeout(to);leave(errText(e.type,'join'))});
+  net.code=code;net.status='Step 1 of 3: connecting to the game relay…';render();
+  const ipsP=myPublicIPs();
+  try{await linkUp(code,guestOnMsg)}catch(e){if(net.code===code)leave(netErr(e,'step 1'));return}
+  if(net.code!==code){linkDown();return}
+  net.status='Step 2 of 3: looking for the room…';render();
+  const ips=await ipsP;
+  const hello=()=>linkSend('*',{t:'join',name:myName(),ips});
+  hello();joinTimer=setInterval(hello,2000);
+  joinTO=setTimeout(()=>leave('No room with that code. Check the code, and make sure the host has the page open on screen.'),15000);
+}
+function guestOnMsg(from,m){
+  if(!m||typeof m!=='object')return;
+  if(!net.hostId){if(['wait','welcome','deny'].includes(m.t))net.hostId=from;else return}
+  else if(from!==net.hostId)return;
+  net.lastHost=Date.now();
+  if(m.t==='wait'){clearInterval(joinTimer);clearTimeout(joinTO);if(net.role!=='guest'){net.status='Step 3 of 3: found it! Waiting for the host to tap Let in…';render()}}
+  else if(m.t==='welcome'&&net.role!=='guest'){
+    clearInterval(joinTimer);clearTimeout(joinTO);
+    net.role='guest';net.me=String(m.id);car.col=COLS[m.col]?m.col:'cyan';lights('color');net.status='';
+    guestTimer=setInterval(()=>{net.tx(posMsg());if(Date.now()-net.lastHost>12000)leave('Lost connection to the host')},300);render();
+  }
+  else if(m.t==='deny')leave(cleanName(m.why).replace(/-/g,' ')||'Not let in');
+  else if(m.t==='bye')leave('The host closed the room');
+  else if(m.t==='s'&&net.role==='guest')onState({ph:String(m.ph),goal:num(m.goal,1,99),cd:num(m.cd,0,10000),crate:m.crate&&{lane:num(m.crate.lane,0,3)|0,kind:String(m.crate.kind)},win:m.win,ps:Array.isArray(m.ps)?m.ps.slice(0,4):[]});
+  else if(m.t==='fx'&&net.role==='guest')onFx(m);
 }
 
 function renderRoom(){
@@ -517,13 +576,13 @@ function renderRoom(){
     return;
   }
   b.dataset.v='';
-  const lock='<div class="small lock">Encrypted phone-to-phone. Only phones on your WiFi can join.</div>';
+  const lock='<div class="small lock">Encrypted with your room code. Only phones on your WiFi can join.</div>';
   if(net.role==='host'){
     pill('#rst','Hosting','ok');
     const sig=JSON.stringify([game.ph,game.max,game.goal,net.pending.length,game.players.length]);
     if(b.dataset.sig===sig)return;b.dataset.sig=sig;
     b.innerHTML=`<div class="small">Room code — read it out to your bro:</div><div class="code">${esc(fmt(net.code))}</div>
-      ${net.pending.map((x,i)=>`<div class="pend"><b>${esc(x.name)} wants to join<br><span class="small">${x.same?'Same WiFi: confirmed':'Same WiFi: couldn’t check'} · ${x.link==='direct'?'direct link':x.link==='relay'?'encrypted relay':'linked'}</span></b><button class="hot" data-ok="${i}">Let in</button><button data-no="${i}">No</button></div>`).join('')}
+      ${net.pending.map((x,i)=>`<div class="pend"><b>${esc(x.name)} wants to join<br><span class="small">${x.same?'Same WiFi: confirmed':'Same WiFi: couldn’t check'}</span></b><button class="hot" data-ok="${i}">Let in</button><button data-no="${i}">No</button></div>`).join('')}
       <div class="row"><label class="small">Players<select id="mx">${[2,3,4].map(n=>`<option ${n===game.max?'selected':''}>${n}</option>`).join('')}</select></label>
       <label class="small">Laps to win<select id="gl">${[3,5,10].map(n=>`<option ${n===game.goal?'selected':''}>${n}</option>`).join('')}</select></label></div>
       <div class="row">${game.ph==='race'||game.ph==='cd'?'<button id="end">End race</button>':'<button class="hot" id="go">'+(game.ph==='done'?'Race again':'Start race')+'</button>'}<button id="lv">Close room</button></div>${lock}`;
