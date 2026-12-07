@@ -144,12 +144,17 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--cy);outline-off
 .btnrow{display:flex;gap:10px;flex-wrap:wrap}.btnrow .btn{flex:1 1 140px}
 .pickm{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;max-height:min(46vh,320px);overflow:auto}
 .pickm button{display:grid;justify-items:center;gap:2px;padding:8px 4px;background:rgba(16,26,40,.9);font:700 13px var(--ui);letter-spacing:.06em;text-transform:uppercase}
-.pickm svg{width:86px;height:auto}
+.pickm svg,.pickm img{width:86px;height:auto}
+.carbox img.ph,.gstage img.ph{width:100%;height:auto;max-height:100%;object-fit:contain;border-radius:16px;-webkit-mask-image:radial-gradient(ellipse 72% 70% at 50% 50%,#000 62%,transparent 100%);mask-image:radial-gradient(ellipse 72% 70% at 50% 50%,#000 62%,transparent 100%)}
+.drv img.ph{width:86px;height:56px;object-fit:cover;border-radius:6px}
+.pickm img.ph{height:56px;object-fit:cover;border-radius:6px}
+.carbox{transition:opacity .3s}.carbox.fade{opacity:0}
+.shname{font:800 12px var(--dp);letter-spacing:.3em;color:var(--mute);text-align:center;min-height:14px}
 @media (orientation:landscape) and (max-height:520px){#s-home .mi{min-height:60px}#s-home .mi.main{min-height:68px}#s-home .mi span{margin-top:3px}#s-home .menu{gap:8px}#s-home .stage{height:clamp(100px,27vh,200px)}#s-home .plate .in{gap:7px;padding:10px 14px}#s-home #carNote{display:none}#s-home .btn{min-height:44px}#s-home{padding-top:calc(56px + var(--st))}}
 </style>
 <section class="scr on" id="s-home">
   <div class="show">
-    <div class="stage"><div class="plat"></div><div class="carbox" id="carArt"></div><div class="sweep"></div></div>
+    <div class="stage"><div class="plat"></div><div class="carbox" id="carArt"></div><div class="sweep"></div></div><div class="shname" id="shName"></div>
     <div class="pnl plate"><div class="in">
       <div class="mname"><h1 id="modelName">No car</h1><button class="linkb" id="setModel" hidden>Change model</button></div>
       <div class="batt"><span class="lbl dim">Battery</span><div class="tr" id="battBar"></div><span class="lbl" id="battTxt">–</span></div>
@@ -204,6 +209,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--cy);outline-off
 <section class="scr" id="s-garage">
   <div class="gside">
     <div class="gstage"><div class="plat"></div><div class="carbox" id="gArt"></div></div>
+    <div class="btnrow"><button class="btn sm cy" id="addPhoto">Add photo of my car</button><button class="btn sm" id="rmPhoto" hidden>Remove photo</button></div>
+    <input type="file" id="photoIn" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" tabindex="-1" aria-hidden="true">
     <div class="pnl"><div class="in"><div class="lbl" style="margin-bottom:10px">Performance</div><div class="radar" id="radar"></div></div></div>
   </div>
   <div class="pnl"><div class="in" id="loCard">
@@ -291,7 +298,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--cy);outline-off
 .vb.hp .tr i.on{background:var(--ok);box-shadow:0 0 6px var(--ok)}.vb.hp.low .tr i.on{background:var(--bad);box-shadow:0 0 6px var(--bad)}
 .vb.en .tr i.on{background:var(--en);box-shadow:0 0 6px var(--en)}
 .vb b{font:800 14px var(--dp)}
-.gauge{width:clamp(150px,22vw,230px);height:auto}
+.gauge{position:relative;z-index:1;width:clamp(150px,22vw,230px);height:auto}
+.ckcar{position:absolute;inset:0;display:grid;place-items:center;opacity:.28;pointer-events:none;z-index:0}.ckcar>*{width:min(300px,62%);height:auto;max-height:100%;object-fit:contain}
+.center .vb{position:relative;z-index:1}
 .fxs{position:absolute;left:0;right:0;bottom:-4px;display:flex;justify-content:center;gap:6px;flex-wrap:wrap;pointer-events:none}
 /* lanes */
 .lanebar{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center}
@@ -300,6 +309,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--cy);outline-off
 .lane{background:repeating-linear-gradient(180deg,#121a24 0 10px,#17212d 10px 20px)}
 .lane.on{background:var(--pc);box-shadow:0 0 14px var(--pc)}
 .lane.crate{outline:2px dashed var(--gold);outline-offset:-4px}
+.lanes{position:relative;cursor:pointer}
+.lanes.unk::after{content:"TAP YOUR CAR'S LANE";position:absolute;inset:0;display:grid;place-items:center;font:700 11px var(--ui);letter-spacing:.14em;color:var(--gold);background:rgba(0,0,0,.45);pointer-events:none;animation:blink 1.2s ease-in-out infinite}
+@keyframes blink{50%{opacity:.45}}
 .mini2{display:flex;gap:6px}.mini2 .btn{min-height:54px;padding:0 12px;font-size:12px;letter-spacing:.08em}
 /* weapons */
 .wcl{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:end;justify-items:center}
@@ -358,6 +370,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--cy);outline-off
       <div class="strip" id="strip"></div>
       <div class="center">
         <div class="vb hp" id="hpBox"><span class="lbl">Health</span><div class="tr" id="hpb"></div><b id="hpt">100</b></div>
+        <div class="ckcar" id="ckCar"></div>
         <svg class="gauge" viewBox="0 0 200 128" aria-label="Speed">
           <defs><linearGradient id="gg" x1="0" x2="1"><stop offset="0" stop-color="#29d3ff"/><stop offset=".7" stop-color="#ff8a3a"/><stop offset="1" stop-color="#ff3d5a"/></linearGradient></defs>
           <path d="M20 112 A80 80 0 0 1 180 112" fill="none" stroke="#132030" stroke-width="16"/>
@@ -415,7 +428,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--cy);outline-off
 
 <script>
 {
-const VERSION='v8 · Dec 6';
+const VERSION='v9 · Dec 6';
 // ================= constants =================
 const SVC='be15beef-6186-407e-8381-0bd89c4d8df4',RD='be15bee0-6186-407e-8381-0bd89c4d8df4',WR='be15bee1-6186-407e-8381-0bd89c4d8df4';
 const ANKI_CO=61374;
@@ -482,8 +495,8 @@ function cleanLo(x){
   return lo;
 }
 let store={};try{store=JSON.parse(localStorage.getItem('odg')||'{}')||{}}catch(e){}
-const save=()=>{try{localStorage.setItem('odg',JSON.stringify(store))}catch(e){}};
-store.models=store.models||{};
+const save=()=>{try{localStorage.setItem('odg',JSON.stringify(store));return true}catch(e){return false}};
+store.models=store.models||{};store.photos=store.photos||{};
 let lo=cleanLo(store.lo);
 let toastT;
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('show'),2400)}
@@ -513,7 +526,24 @@ function carSVG(style,paint,light){
     <rect x="214" y="58" width="12" height="5" rx="2" fill="#ffe9a8"/><rect x="14" y="62" width="10" height="5" rx="2" fill="#ff3b3b"/></svg>`;
 }
 const modelOf=id=>MODELS[id]||null;
-const artFor=(mid,col)=>{const m=modelOf(mid);return carSVG(m?m[1]:'sleek',m?m[2]:'#5a6475',colHex(col))};
+const okImg=u=>typeof u==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(u);
+function photoFor(mid,devId){const u=(mid&&store.photos[String(mid)])||(devId&&store.photos['dev-'+devId]);return okImg(u)?u:null}
+const artFor=(mid,col,devId)=>{const ph=photoFor(mid,devId);if(ph)return `<img class="ph" src="${ph}" alt="">`;const m=modelOf(mid);return carSVG(m?m[1]:'sleek',m?m[2]:'#5a6475',colHex(col))};
+const myArt=()=>artFor(car.model,car.col,car.dev&&car.dev.id);
+async function addPhoto(file){
+  const key=car.model?String(car.model):car.dev?'dev-'+car.dev.id:null;
+  if(!key){toast('Connect your car first');return}
+  try{
+    const url=URL.createObjectURL(file);const img=new Image();
+    await new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=url});
+    const k=Math.min(1,720/Math.max(img.naturalWidth,img.naturalHeight));const c=document.createElement('canvas');
+    c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);
+    const prev=store.photos[key];store.photos[key]=c.toDataURL('image/jpeg',.8);
+    if(!save()){if(prev)store.photos[key]=prev;else delete store.photos[key];toast('Phone storage is full');return}
+    toast('Photo saved');sfx('crate');artReset();render();
+  }catch(e){toast('Couldn’t read that photo')}
+}
+function artReset(){['#gArt','#ckCar','#carArt'].forEach(id=>{const a=$(id);if(a)a.dataset.sig=''});const pk=$('#pickm');if(pk)pk.dataset.done=''}
 
 // ================= sound + haptics =================
 const AU={ctx:null};
@@ -560,7 +590,7 @@ const f32=v=>{const d=new DataView(new ArrayBuffer(4));d.setFloat32(0,v,true);re
 const M={
   sdk:()=>pkt([3,0x90,1,1]),version:()=>pkt([1,0x18]),battery:()=>pkt([1,0x1a]),ping:()=>pkt([1,0x16]),
   speed:(v,v4)=>pkt(v4?[7,0x24,...i16(v),...i16(25000),1,1]:[6,0x24,...i16(v),...i16(25000),1]),
-  center:o=>pkt([5,0x2c,...f32(o)]),lane:o=>pkt([11,0x25,...i16(600),...i16(6000),...f32(o),0,0]),
+  center:o=>pkt([5,0x2c,...f32(o)]),lane:(o,tag)=>pkt([11,0x25,...i16(600),...i16(8000),...f32(o),1,tag&255]),
   uturn:()=>pkt([3,0x32,3,0]),head:on=>pkt([2,0x1d,on?0x11:0x01]),
   pattern:chs=>pkt([2+chs.length*5,0x33,chs.length,...chs.flat()]),bye:()=>pkt([1,0x0d])
 };
@@ -570,7 +600,7 @@ const L={
   shield:()=>M.pattern([[0,0,0,0,0],[3,0,0,0,0],[2,2,255,40,15]]),cloak:()=>M.pattern([[0,1,40,0,10],[3,1,40,0,10],[2,1,40,0,10]]),
   warm:()=>M.pattern([[0,2,255,30,10],[3,2,200,30,10],[2,0,0,0,0]])
 };
-const car={dev:null,wr:null,rd:null,ok:false,want:false,reconn:false,drops:0,v4:true,model:null,lane:1,laneAt:0,off:null,piece:-1,speedNow:0,trans:0,lastCross:null,lapAt:0,lapLen:0,laps:0,lastLapMs:0,bestLapMs:0,goTrans:0,started:false,on:false,sent:-1,sentAt:0,mark:null,bat:-1,col:COLS[store.col]?store.col:'orange',warm:0};
+const car={dev:null,wr:null,rd:null,ok:false,want:false,reconn:false,drops:0,v4:true,model:null,lane:null,laneTag:0,laneAt:0,off:null,piece:-1,speedNow:0,trans:0,lastCross:null,lapAt:0,lapLen:0,laps:0,lastLapMs:0,bestLapMs:0,goTrans:0,started:false,on:false,sent:-1,sentAt:0,mark:null,bat:-1,col:COLS[store.col]?store.col:'orange',warm:0};
 const Q=[];let qBusy=false;
 function send(buf,key){
   if(!car.ok||!car.wr)return;
@@ -611,7 +641,7 @@ async function gattConnect(){
   car.ok=true;car.sent=0;car.sentAt=Date.now();Q.length=0;
   await sleep(150);
   for(let i=0;i<3;i++){send(M.sdk());await sleep(150)}
-  send(M.version());send(M.center(car.off??0));send(M.head(true));send(L.color(car.col),'light');send(M.battery());
+  send(M.version());send(M.head(true));send(L.color(car.col),'light');send(M.battery());
   applySpeed(true);render();
 }
 async function autoReconnect(){
@@ -628,7 +658,7 @@ async function connectCar(fresh){
     if(fresh||!dev){
       dev=await pickDevice();
       if(car.dev&&car.dev!==dev)await dropCar(true);
-      car.dev=dev;car.model=null;car.lastCross=null;car.lapLen=0;car.mark=null;car.bat=-1;
+      car.dev=dev;car.model=null;car.lastCross=null;car.lapLen=0;car.mark=null;car.bat=-1;car.lane=null;
       dev.addEventListener('gattserverdisconnected',()=>{if(car.dev===dev)onDrop()});
       detectModel(dev);
     }
@@ -656,7 +686,6 @@ function onCarMsg(dv){
   else if(id===0x27&&dv.byteLength>=10){
     const piece=dv.getUint8(3),off=dv.getFloat32(4,true),sp=dv.getUint16(8,true),now=Date.now();
     car.off=off;car.on=true;car.speedNow=sp;
-    if(now-car.laneAt>1500){let b=0;LANES.forEach((l,i)=>{if(Math.abs(l-off)<Math.abs(LANES[b]-off))b=i});if(b!==car.lane){car.lane=b;drawLanes()}}
     if(isMarker(piece)&&sp>100&&now-car.lapAt>3000){if(car.lapAt)car.lastLapMs=now-car.lapAt;car.lapAt=now;onCross()}
     car.piece=piece;
   }
@@ -677,11 +706,11 @@ function onCross(){
     if(!car.started){car.started=true;if(car.trans-car.goTrans>=(car.lapLen?car.lapLen*.5:4)){car.laps++;counted=true}}
     else{car.laps++;counted=true}
     if(counted){if(car.lastLapMs&&(!car.bestLapMs||car.lastLapMs<car.bestLapMs))car.bestLapMs=car.lastLapMs;if(MODES[view.mode]&&MODES[view.mode].laps)sfx('lap')}
-    net.cross(car.lane);
+    net.cross(car.lane??1);
   }
 }
 function frac(){if(car.lastCross===null||!car.lapLen)return -1;return Math.min((car.trans-car.lastCross)/car.lapLen,.999)}
-const posMsg=()=>({t:'pos',f:frac(),lane:car.lane,laps:car.laps,on:car.on,pc:car.piece,wm:car.warm===2||!car.ok,bl:car.bestLapMs});
+const posMsg=()=>({t:'pos',f:frac(),lane:car.lane??1,laps:car.laps,on:car.on,pc:car.piece,wm:car.warm===2||!car.ok,bl:car.bestLapMs});
 
 // ================= driving =================
 let thr=0;const fx={slow:0,slowF:1,stall:0,boost:0,dis:0};
@@ -707,8 +736,18 @@ function setThr(v){
   tr.addEventListener('keydown',e=>{if(e.key==='ArrowUp'){setThr(thr+50);e.preventDefault()}else if(e.key==='ArrowDown'){setThr(thr-50);e.preventDefault()}});
 }
 $('#cruise').onclick=()=>setThr(500);$('#fast').onclick=()=>setThr(maxThr());$('#stop').onclick=()=>setThr(0);
-function drawLanes(){document.querySelectorAll('.lane').forEach((l,i)=>{l.classList.toggle('on',i===car.lane);l.classList.toggle('crate',!!view.crate&&view.ph==='race'&&view.crate.lane===i)})}
-function moveLane(d){const o=car.lane,i=Math.max(0,Math.min(3,o+d));if(i===o)return;car.lane=i;car.laneAt=Date.now();drawLanes();sfx('ui');send(M.center(car.off??LANES[o]));send(M.lane(LANES[i]))}
+function drawLanes(){const ls=$('#lanes');ls.classList.toggle('unk',car.lane===null&&car.ok);ls.querySelectorAll('.lane').forEach((l,i)=>{l.classList.toggle('on',i===car.lane);l.classList.toggle('crate',!!view.crate&&view.ph==='race'&&view.crate.lane===i)})}
+// lane changes are relative one-lane steps (set offset 0, then move ±44 mm), like OpenOverdrive
+function moveLane(d){
+  if(!car.ok){toast('No car connected');return}
+  const now=Date.now();if(now-car.laneAt<700)return;
+  if(car.lane!==null&&(car.lane+d<0||car.lane+d>3)){toast(d<0?'Already in the far-left lane':'Already in the far-right lane');buzz(40);sfx('miss');return}
+  if(Math.max(thr,car.speedNow)<250&&view.ph!=='warm'){toast('Get moving to change lanes');return}
+  car.laneAt=now;if(car.lane!==null)car.lane+=d;drawLanes();sfx('ui');
+  car.laneTag=(car.laneTag+1)&255;const tag=car.laneTag;
+  send(M.center(0));setTimeout(()=>send(M.lane(d*44,tag)),100);
+}
+$('#lanes').addEventListener('click',e=>{const l=e.target.closest('.lane');if(!l)return;car.lane=[...$('#lanes').children].indexOf(l);drawLanes();sfx('ui');toast('Lane set · '+(car.lane+1)+' of 4')});
 $('#left').onclick=()=>moveLane(-1);$('#right').onclick=()=>moveLane(1);$('#uturn').onclick=()=>send(M.uturn());
 document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.id==='thrTrack')return;
   const k={ArrowUp:()=>setThr(thr+100),ArrowDown:()=>setThr(thr-100),ArrowLeft:()=>moveLane(-1),ArrowRight:()=>moveLane(1),' ':()=>setThr(0),'1':()=>fire(slots()[0]),'2':()=>fire(slots()[1]),'3':()=>fire(slots()[2])}[e.key];
@@ -848,8 +887,9 @@ $('#dg').onclick=runDiag;
 function renderHome(){
   const m=modelOf(car.model);
   document.documentElement.style.setProperty('--pc',colHex(car.col));
-  const artSig=car.model+'|'+car.col;
-  for(const id of ['#carArt','#gArt']){const a=$(id);if(a.dataset.sig!==artSig){a.dataset.sig=artSig;a.innerHTML=artFor(car.model,car.col)}}
+  const artSig=car.model+'|'+car.col+'|'+Object.keys(store.photos).length;
+  for(const id of ['#gArt','#ckCar']){const a=$(id);if(a.dataset.sig!==artSig){a.dataset.sig=artSig;a.innerHTML=myArt()}}
+  $('#rmPhoto').hidden=!photoFor(car.model,car.dev&&car.dev.id);
   $('#modelName').textContent=car.dev?(m?m[0]:'Unknown car'):'No car';
   $('#setModel').hidden=!car.dev;
   segs($('#battBar'),10,car.bat<0?0:car.bat);$('#battTxt').textContent=car.bat<0?'–':car.bat+'%';
@@ -860,11 +900,18 @@ function renderHome(){
   chip('#carChip',car.reconn?'Reconnecting':car.ok?(m?m[0]:'Car')+(car.bat>=0?' '+car.bat+'%':''):'No car',car.reconn?'warn':car.ok?(car.bat>=0&&car.bat<20?'bad':'ok'):'');
   chip('#roomChip',net.role==='host'?'Hosting':net.role==='guest'?'In room':net.status?'Connecting':'Offline',net.role!=='solo'?'ok':net.status?'warn':'');
   const showPick=car.dev&&(!m||$('#modelPick').dataset.open==='1');$('#modelPick').hidden=!showPick;
-  if(showPick&&!$('#pickm').dataset.done){$('#pickm').dataset.done=1;$('#pickm').innerHTML=Object.entries(MODELS).map(([id,mm])=>`<button data-model="${id}">${carSVG(mm[1],mm[2],'#29d3ff')}<span>${esc(mm[0])}</span></button>`).join('')}
+  if(showPick&&!$('#pickm').dataset.done){$('#pickm').dataset.done=1;$('#pickm').innerHTML=Object.entries(MODELS).map(([id,mm])=>`<button data-model="${id}">${artFor(+id,'cyan')}<span>${esc(mm[0])}</span></button>`).join('')}
   $('#badge').hidden=!(net.role==='host'&&net.pending.length);
 }
 $('#carBtns').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;sfx('ui');
   if(b.id==='b-new'||b.id==='b-swap')connectCar(true);else if(b.id==='b-re')connectCar(false);else if(b.id==='b-drop')dropCar()});
+$('#addPhoto').onclick=()=>{if(!car.dev){toast('Connect your car first');return}$('#photoIn').click()};
+$('#photoIn').onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)addPhoto(f);e.target.value=''};
+$('#rmPhoto').onclick=()=>{const k=car.model?String(car.model):car.dev?'dev-'+car.dev.id:null;if(k){delete store.photos[k];save();artReset();render();toast('Photo removed')}};
+// home showcase: random car every few seconds
+const SHOW=Object.keys(MODELS).map(Number).sort(()=>Math.random()-.5);let showI=0;
+function paintShow(){const id=SHOW[showI%SHOW.length],a=$('#carArt');a.classList.add('fade');setTimeout(()=>{a.innerHTML=artFor(id,car.col);$('#shName').textContent=MODELS[id][0].toUpperCase();a.classList.remove('fade')},300)}
+paintShow();setInterval(()=>{if(scr==='home'&&!document.hidden){showI++;paintShow()}},5000);
 $('#setModel').onclick=()=>{const p=$('#modelPick');p.dataset.open=p.dataset.open==='1'?'':'1';render()};
 $('#pickm').addEventListener('click',e=>{const b=e.target.closest('[data-model]');if(!b)return;sfx('ui');car.model=+b.dataset.model;if(car.dev){store.models[car.dev.id]=car.model;save()}$('#modelPick').dataset.open='';render();net.sendLo()});
 
@@ -954,7 +1001,7 @@ function renderOverlays(){
 // ================= render: lobby =================
 function renderLobby(){
   $('#lobbyCard').hidden=!view.ps.length;
-  const h=view.ps.map(p=>{const l=Array.isArray(p.lo)?p.lo:[];const mm=modelOf(p.model);return`<div class="drv" style="--c:${colHex(p.col)}">${artFor(p.model,p.col)}<div><b>${esc(cleanName(p.name))}${p.id===net.me?' · YOU':''}</b><span class="st2 ${p.on?'ok':''}">${mm?esc(mm[0])+' · ':''}${p.on?'On track':'Waiting'}</span><div class="ldo">${[0,1,2].map(i=>GEAR[['pri','sec','sup'][i]][l[i]]?icon(l[i]):'').join('')}</div></div></div>`}).join('');
+  const h=view.ps.map(p=>{const l=Array.isArray(p.lo)?p.lo:[];const mm=modelOf(p.model);return`<div class="drv" style="--c:${colHex(p.col)}">${p.id===net.me?myArt():artFor(p.model,p.col)}<div><b>${esc(cleanName(p.name))}${p.id===net.me?' · YOU':''}</b><span class="st2 ${p.on?'ok':''}">${mm?esc(mm[0])+' · ':''}${p.on?'On track':'Waiting'}</span><div class="ldo">${[0,1,2].map(i=>GEAR[['pri','sec','sup'][i]][l[i]]?icon(l[i]):'').join('')}</div></div></div>`}).join('');
   const el=$('#lobby');if(el.dataset.h!==h){el.dataset.h=h;el.innerHTML=h}
   renderRoom();
 }
@@ -967,7 +1014,7 @@ function render(){
 }
 function onState(s){
   const prev=view.ph;view=s;
-  if(s.ph==='warm'&&prev!=='warm'){car.warm=0;car.laps=0;car.bestLapMs=0;car.lastLapMs=0;lights('warm');show('race');toast('Warm-up lap')}
+  if(s.ph==='warm'&&prev!=='warm'){car.warm=0;car.laps=0;car.bestLapMs=0;car.lastLapMs=0;lights('warm');show('race');toast(car.lane===null?'Warm-up · tap the lane your car is in':'Warm-up lap')}
   if(s.ph==='cd'&&prev!=='cd'){car.laps=0;car.started=false;car.bestLapMs=0;fx.slow=fx.stall=fx.boost=fx.dis=0;lights('color');if(scr!=='race')show('race')}
   if(s.ph==='race'&&prev!=='race'){car.goTrans=car.trans;car.started=false;Object.keys(cool).forEach(k=>delete cool[k])}
   if(s.ph==='done'&&prev!=='done'){const won=view.ps.some(p=>p.id===net.me&&cleanName(p.name)===cleanName(s.win));sfx(won?'win':'lose')}
